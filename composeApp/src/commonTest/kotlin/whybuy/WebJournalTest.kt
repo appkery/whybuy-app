@@ -31,6 +31,16 @@ class WebJournalTest {
         assertFalse("thesis" in link)
     }
 
+    @Test
+    fun keepsCoinDecimals() {
+        val coin = trade.copy(market = Market.CRYPTO, symbol = "BTC", name = "비트코인")
+        val small = journalLink("", coin.copy(quantity = 0.00012345, price = 131_200_000.0, cost = 8.0983), "")
+        assertTrue("market=CRYPTO&symbol=BTC&" in small, small)
+        assertTrue("price=131200000&quantity=0.00012345&fee=8.0983" in small, small)
+        val cheap = journalLink("", coin.copy(quantity = 500_000_000_000.0, price = 0.00051234), "")
+        assertTrue("price=0.00051234&quantity=500000000000" in cheap, cheap)
+    }
+
     private fun TestScope.state() = AppState(
         this, SessionCredentialStore(),
         object : MemoStore {
