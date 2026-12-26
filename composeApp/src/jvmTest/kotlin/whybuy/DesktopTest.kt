@@ -174,7 +174,9 @@ class DesktopTest {
             CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), memos,
             { key ->
                 object : AccountSource by sample {
-                    override suspend fun accountNumber() = key.appKey
+                    override val markets =
+                        if (key.broker == Broker.UPBIT) listOf(Market.CRYPTO) else listOf(Market.KR, Market.US)
+                    override suspend fun accountNumber() = if (key.broker == Broker.UPBIT) UPBIT_ACCOUNT else key.appKey
                     override suspend fun domestic() =
                         if (failing && key.broker == Broker.KIS) error("서버에 연결하지 못했습니다.") else sample.domestic()
                 }
@@ -203,8 +205,17 @@ class DesktopTest {
         state.show(Tab.HOLDINGS)
         render("combined-partial", state)
         failing = false
+        state.connect(Credentials(Server.REAL, "access", "secret", Broker.UPBIT))
+        state.show(Tab.HOLDINGS)
+        render("upbit-holdings", state, click = Offset(200f, 28f))
+        state.show(Tab.TRADES)
+        render("upbit-trades", state)
+        state.showCombined()
+        state.show(Tab.HOLDINGS)
+        render("combined-upbit", state)
         state.startAdding()
         render("add-account", state)
+        render("add-upbit-account", state, click = Offset(660f, 276f))
         render("add-kis-account", state, click = Offset(535f, 276f))
     }
 

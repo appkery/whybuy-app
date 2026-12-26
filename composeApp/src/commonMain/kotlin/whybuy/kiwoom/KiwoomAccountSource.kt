@@ -98,10 +98,12 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
                 // 명세에는 krw_repl_skip_yn이 선택값이지만 비워 보내면 1511 오류가 난다. N은 제외하지 않음.
                 range + mapOf("stex_tp" to "", "stk_cd" to "", "krw_repl_skip_yn" to "N"),
             )
+            Market.CRYPTO -> return TradePage(emptyList(), truncated = false)
         }
         val trades = when (market) {
             Market.KR -> pages.rows("trst_ovrl_trde_prps_array").map(::domesticTrade)
             Market.US -> pages.rows("result_list").map(::overseasTrade)
+            Market.CRYPTO -> emptyList()
         }
         return TradePage(trades, pages.truncated)
     }

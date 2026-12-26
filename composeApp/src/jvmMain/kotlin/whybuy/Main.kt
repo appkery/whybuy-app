@@ -27,6 +27,8 @@ import whybuy.kis.KisTokens
 import whybuy.kiwoom.KiwoomAccountSource
 import whybuy.kiwoom.KiwoomClient
 import whybuy.ui.App
+import whybuy.upbit.UpbitAccountSource
+import whybuy.upbit.UpbitClient
 
 /** 사용자가 앱을 쓰고 있는지 알 수 있는 이벤트와, 앱으로 돌아왔다는 이벤트. */
 private const val USER_EVENTS = AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK or
@@ -52,6 +54,7 @@ fun main() {
                     when (it.broker) {
                         Broker.KIWOOM -> KiwoomAccountSource(KiwoomClient(http, it))
                         Broker.KIS -> KisAccountSource(KisClient(http, it, kisTokens))
+                        Broker.UPBIT -> UpbitAccountSource(UpbitClient(http, it))
                     }
                 },
                 webUrl = System.getenv("WHYBUY_WEB_URL") ?: WEB_URL,

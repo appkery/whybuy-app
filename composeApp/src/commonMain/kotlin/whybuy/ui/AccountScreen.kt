@@ -121,7 +121,7 @@ private fun AccountMenu(state: AppState, current: Session) {
         ) {
             Text(
                 if (current.combined) "${current.label} · ${combinedCaption(current.members)}"
-                else "${brokerName(current)} · ${current.maskedNumber}",
+                else listOf(brokerName(current), current.maskedNumber).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
             )
             ChevronDown()
@@ -140,7 +140,7 @@ private fun AccountMenu(state: AppState, current: Session) {
                 HorizontalDivider()
             }
             state.accounts.forEach { account ->
-                AccountItem(brokerName(account), account.maskedNumber, account.sameAccount(current)) {
+                AccountItem(brokerName(account), account.maskedNumber.ifEmpty { "코인" }, account.sameAccount(current)) {
                     open = false
                     state.switchTo(account)
                 }
@@ -171,33 +171,40 @@ private fun AccountItem(name: String, caption: String, selected: Boolean, onClic
 
 private fun combinedCaption(members: List<Session>) = "실전투자 ${members.size}개"
 
-private fun brokerName(session: Session) = "${session.broker?.label.orEmpty()} ${session.label}"
+private fun brokerName(session: Session) =
+    // 모의투자가 없는 업비트는 구분을 붙이지 않는다.
+    if (session.broker == Broker.UPBIT) Broker.UPBIT.label else "${session.broker?.label.orEmpty()} ${session.label}"
 
 @Composable
 private fun Summary(state: AppState) {
+    val markets = state.session?.markets.orEmpty()
     val kr = state.domestic.valueOrNull
     val us = state.overseas.valueOrNull
+    val crypto = state.crypto.valueOrNull
     Column(Modifier.fillMaxWidth().padding(24.dp)) {
-        // 한쪽을 못 불러왔으면 합계인 것처럼 보이지 않게 이름을 바꾼다.
+        // 일부를 못 불러왔으면 합계인 것처럼 보이지 않게 이름을 바꾼다.
+        val loaded = listOfNotNull(
+            Market.KR.takeIf { kr != null }, Market.US.takeIf { us != null }, Market.CRYPTO.takeIf { crypto != null },
+        )
+        val shown = loaded.ifEmpty { markets }
         val label = when {
-            kr != null && us != null -> "주식 평가금액 (국내 + 미국)"
-            kr != null -> "국내 주식 평가금액"
-            us != null -> "미국 주식 평가금액"
-            else -> "주식 평가금액"
+            shown.size == 1 -> "${shown.single().title} 평가금액"
+            Market.CRYPTO in shown -> "평가금액 (${shown.joinToString(" + ") { it.label }})"
+            else -> "주식 평가금액 (국내 + 미국)"
         }
-        val partial = kr?.missing.orEmpty().isNotEmpty() || us?.missing.orEmpty().isNotEmpty()
+        val partial = listOf(kr?.missing, us?.missing, crypto?.missing).any { !it.isNullOrEmpty() }
         Text(
             if (partial) "$label · 불러오지 못한 계좌 제외" else label,
             color = if (partial) MaterialTheme.colorScheme.error else Palette.muted,
             style = MaterialTheme.typography.bodySmall,
         )
-        if (kr == null && us == null) {
+        if (loaded.isEmpty()) {
             Text(if (state.refreshing) "불러오는 중" else "—", style = MaterialTheme.typography.headlineLarge)
             return@Column
         }
-        val value = (kr?.value ?: 0.0) + (us?.valueKrw ?: 0.0)
-        val profit = (kr?.profit ?: 0.0) + (us?.profitKrw ?: 0.0)
-        val invested = (kr?.invested ?: 0.0) + (us?.investedKrw ?: 0.0)
+        val value = (kr?.value ?: 0.0) + (us?.valueKrw ?: 0.0) + (crypto?.value ?: 0.0)
+        val profit = (kr?.profit ?: 0.0) + (us?.profitKrw ?: 0.0) + (crypto?.profit ?: 0.0)
+        val invested = (kr?.invested ?: 0.0) + (us?.investedKrw ?: 0.0) + (crypto?.invested ?: 0.0)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(formatMoney(value, "KRW"), style = MaterialTheme.typography.headlineLarge)
             Text(
@@ -215,6 +222,10 @@ private fun Summary(state: AppState) {
                 Figure("주문 가능", formatMoney(it.orderable, "KRW"))
             }
             us?.cash?.forEach { Figure("${it.currency} 예수금", formatMoney(it.amount, it.currency)) }
+            crypto?.let {
+                Figure("코인 계좌 원화", formatMoney(it.cash, "KRW"))
+                if (kr == null) Figure("주문 가능", formatMoney(it.orderable, "KRW"))
+            }
         }
     }
 }
@@ -226,14 +237,22 @@ private fun Figure(label: String, value: String) = Column {
 }
 
 private fun LazyListScope.holdings(state: AppState) {
-    section("국내 주식", state.domestic, "보유한 국내 주식이 없습니다.", { it.holdings }, { it.missing }) { HoldingRow(state, it) }
-    section("미국 주식", state.overseas, "보유한 미국 주식이 없습니다.", { it.holdings }, { it.missing }) { HoldingRow(state, it) }
+    fun <T> market(market: Market, load: Load<T>?, rows: (T) -> List<Holding>, missing: (T) -> List<String>) {
+        if (load == null) return
+        section(market.title, load, "보유한 ${market.title}이 없습니다.", rows, missing) { HoldingRow(state, it) }
+    }
+    market(Market.KR, state.domestic, { it.holdings }, { it.missing })
+    market(Market.US, state.overseas, { it.holdings }, { it.missing })
+    market(Market.CRYPTO, state.crypto, { it.holdings }, { it.missing })
+    val unpriced = state.crypto.valueOrNull?.unpriced.orEmpty()
+    if (unpriced.isNotEmpty()) item {
+        Note("거래되는 시장이 없어 평가금액에서 뺀 코인: ${unpriced.joinToString(", ")}")
+    }
 }
 
 private fun LazyListScope.trades(state: AppState) {
-    Market.entries.forEach { market ->
-        val load = state.trades[market] ?: Load.Loading
-        section("${market.label} 주식", load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing }) {
+    state.trades.forEach { (market, load) ->
+        section(market.title, load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing }) {
             TradeRow(state, it)
         }
         if (load.valueOrNull?.truncated == true) item {
@@ -280,9 +299,15 @@ private fun HoldingRow(state: AppState, holding: Holding) {
         else -> " · 계좌 ${holding.accounts.size}개"
     }
     ReasonRow(state, target, holding.name, holding.symbol + owner) {
-        Cell(1f, "${formatQuantity(holding.quantity)}주", "평균 ${formatMoney(holding.averagePrice, currency)}")
-        Cell(1f, formatMoney(holding.value, currency), "현재 ${formatMoney(holding.currentPrice, currency)}")
+        // 입금받은 코인은 산 가격을 알 수 없다.
+        val unknownCost = holding.market == Market.CRYPTO && holding.averagePrice <= 0
         Cell(
+            1f, formatQuantity(holding.quantity) + holding.market.unit,
+            if (unknownCost) "평균 —" else "평균 ${formatPrice(holding.averagePrice, holding.market)}",
+        )
+        Cell(1f, formatMoney(holding.value, currency), "현재 ${formatPrice(holding.currentPrice, holding.market)}")
+        if (unknownCost) Cell(1f, "—", "산 가격 모름")
+        else Cell(
             1f, formatSignedMoney(holding.profit, currency), formatRate(holding.profitRate),
             Palette.change(holding.profit),
         )
@@ -291,16 +316,16 @@ private fun HoldingRow(state: AppState, holding: Holding) {
 
 @Composable
 private fun TradeRow(state: AppState, trade: Trade) {
-    val currency = trade.market.currency
+    val currency = trade.currency
     val owner = trade.account?.let { " · ${it.shortName}" }.orEmpty()
     ReasonRow(state, state.target(trade), trade.name, formatDate(trade.date) + owner) {
         Cell(
             0.7f,
             if (trade.side == TradeSide.OTHER) trade.description else trade.side.label,
-            "${formatQuantity(trade.quantity)}주",
+            formatQuantity(trade.quantity) + trade.market.unit,
         )
-        Cell(1f, formatMoney(trade.amount, currency), "단가 ${formatMoney(trade.price, currency)}")
-        Cell(0.8f, trade.cost?.let { formatMoney(it, currency) } ?: "—", "수수료·세금")
+        Cell(1f, formatMoney(trade.amount, currency), "단가 ${formatPrice(trade.price, trade.market, currency)}")
+        Cell(0.8f, trade.cost?.let { formatMoney(it, currency) } ?: "—", if (trade.market == Market.CRYPTO) "수수료" else "수수료·세금")
     }
 }
 

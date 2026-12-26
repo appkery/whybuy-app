@@ -3,9 +3,10 @@ package whybuy
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 
-enum class Market(val label: String, val currency: String) {
-    KR("국내", "KRW"),
-    US("미국", "USD"),
+enum class Market(val label: String, val title: String, val currency: String, val unit: String) {
+    KR("국내", "국내 주식", "KRW", "주"),
+    US("미국", "미국 주식", "USD", "주"),
+    CRYPTO("코인", "코인", "KRW", "개"),
 }
 
 data class Holding(
@@ -52,6 +53,19 @@ data class OverseasAccount(
     val missing: List<String> = emptyList(),
 )
 
+data class CryptoAccount(
+    /** 주문에 묶인 금액까지 더한 원화. */
+    val cash: Double,
+    val orderable: Double,
+    val invested: Double,
+    val value: Double,
+    val profit: Double,
+    val holdings: List<Holding>,
+    /** 거래되는 시장이 없어 평가금액에서 뺀 코인. */
+    val unpriced: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
 enum class TradeSide(val label: String) { BUY("매수"), SELL("매도"), OTHER("기타") }
 
 data class Trade(
@@ -69,6 +83,8 @@ data class Trade(
     val cost: Double?,
     /** 여러 계좌를 합쳐 볼 때 이 거래를 한 계좌. */
     val account: Session? = null,
+    /** 코인은 BTC나 USDT로도 사고판다. */
+    val currency: String = market.currency,
 ) {
     val stockKey get() = stockKey(market, symbol)
     val key get() = "$market:$date:$number"
@@ -92,10 +108,14 @@ data class Memo(
 fun stockKey(market: Market, symbol: String) = "stock:$market:$symbol"
 
 @Serializable
-enum class Broker(val label: String, val secretLabel: String) {
-    KIWOOM("키움증권", "Secret Key"),
-    KIS("한국투자증권", "App Secret"),
+enum class Broker(val label: String, val keyLabel: String, val secretLabel: String) {
+    KIWOOM("키움증권", "App Key", "Secret Key"),
+    KIS("한국투자증권", "App Key", "App Secret"),
+    UPBIT("업비트", "Access Key", "Secret Key"),
 }
+
+/** 업비트는 계좌를 구분할 번호를 주지 않아 하나만 연결한다. 키를 새로 발급받아도 같은 계좌로 이어진다. */
+const val UPBIT_ACCOUNT = "upbit"
 
 @Serializable
 enum class Server(val label: String) { REAL("실전투자"), MOCK("모의투자") }
@@ -125,11 +145,14 @@ data class SavedAccount(
 /** 저장된 내용이 깨져 다시 읽어도 소용없는 경우. 새 키로 덮어써도 된다. */
 class CorruptCredentialsException(message: String) : Exception(message)
 
-/** 증권사 하나의 조회 기능. 주문 기능은 의도적으로 두지 않는다. */
+/** 증권사나 거래소 하나의 조회 기능. 주문 기능은 의도적으로 두지 않는다. */
 interface AccountSource {
+    /** 이 계좌로 거래할 수 있는 시장. 여기 없는 시장은 조회하지도 보여주지도 않는다. */
+    val markets: List<Market> get() = listOf(Market.KR, Market.US)
     suspend fun accountNumber(): String
     suspend fun domestic(): DomesticAccount
     suspend fun overseas(): OverseasAccount
+    suspend fun crypto(): CryptoAccount = error("코인을 지원하지 않는 계좌입니다.")
     suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage
 }
 

@@ -25,7 +25,7 @@ sealed interface Load<out T> {
     data class Failed(val message: String) : Load<Nothing>
 }
 
-val <T> Load<T>.valueOrNull: T? get() = (this as? Load.Ready)?.value
+val <T> Load<T>?.valueOrNull: T? get() = (this as? Load.Ready)?.value
 
 enum class Period(val label: String, val length: DatePeriod) {
     WEEK("1주", DatePeriod(days = 7)),
@@ -47,13 +47,15 @@ data class Session(
     val combined get() = members.isNotEmpty()
     val sample get() = credentials == null && !combined
     val broker get() = credentials?.broker
+    val markets get() = source.markets
     val maskedNumber: String
         get() {
+            if (broker == Broker.UPBIT) return ""
             // 한국투자증권은 앞 8자리가 같고 끝 2자리(상품 코드)만 다른 계좌를 함께 쓸 수 있다.
             val product = if (broker == Broker.KIS) "-" + account.takeLast(2) else ""
             return maskAccount(account) + product
         }
-    val shortName get() = "${broker?.label.orEmpty()} $maskedNumber"
+    val shortName get() = "${broker?.label.orEmpty()} $maskedNumber".trim()
     fun sameAccount(other: Session) = broker == other.broker && label == other.label && account == other.account
 }
 
@@ -88,8 +90,10 @@ class AppState(
     var connecting by mutableStateOf(false); private set
     var connectError by mutableStateOf<String?>(null); private set
 
-    var domestic by mutableStateOf<Load<DomesticAccount>>(Load.Loading); private set
-    var overseas by mutableStateOf<Load<OverseasAccount>>(Load.Loading); private set
+    // 보고 있는 계좌가 거래하지 않는 시장은 null이다.
+    var domestic by mutableStateOf<Load<DomesticAccount>?>(null); private set
+    var overseas by mutableStateOf<Load<OverseasAccount>?>(null); private set
+    var crypto by mutableStateOf<Load<CryptoAccount>?>(null); private set
     var trades by mutableStateOf<Map<Market, Load<TradePage>>>(emptyMap()); private set
     var period by mutableStateOf(Period.MONTH); private set
     var tab by mutableStateOf(Tab.HOLDINGS); private set
@@ -100,7 +104,7 @@ class AppState(
 
     val persistentKeys get() = credentialStore.persistent
     val refreshing
-        get() = domestic is Load.Loading || overseas is Load.Loading || trades.values.any { it is Load.Loading }
+        get() = domestic is Load.Loading || overseas is Load.Loading || crypto is Load.Loading || trades.values.any { it is Load.Loading }
 
     private val accountsLock = Mutex()
     private var accountsLoaded = false
@@ -255,11 +259,14 @@ class AppState(
     fun refresh() {
         val source = session?.source ?: return
         accountJob?.cancel()
-        domestic = Load.Loading
-        overseas = Load.Loading
+        fun loading(market: Market) = if (market in source.markets) Load.Loading else null
+        domestic = loading(Market.KR)
+        overseas = loading(Market.US)
+        crypto = loading(Market.CRYPTO)
         accountJob = scope.launch {
-            domestic = load { source.domestic() }
-            overseas = load { source.overseas() }
+            if (domestic != null) domestic = load { source.domestic() }
+            if (overseas != null) overseas = load { source.overseas() }
+            if (crypto != null) crypto = load { source.crypto() }
         }
         loadTrades()
     }
@@ -277,11 +284,11 @@ class AppState(
     private fun loadTrades() {
         val source = session?.source ?: return
         tradesJob?.cancel()
-        trades = Market.entries.associateWith { Load.Loading }
+        trades = source.markets.associateWith { Load.Loading }
         val to = today()
         val from = to.minus(period.length)
         tradesJob = scope.launch {
-            for (market in Market.entries) {
+            for (market in source.markets) {
                 val result = load { source.trades(market, from, to) }
                 trades = trades + (market to result)
             }
@@ -296,22 +303,26 @@ class AppState(
         key = "trade:${(trade.account ?: session)?.accountTag}:${trade.key}",
         stockKey = trade.stockKey,
         title = trade.name,
-        subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}주",
+        subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}${trade.market.unit}",
         trade = trade,
     )
 
     private val Session.accountTag: String
         get() {
             // 이미 저장된 메모와 이어지도록 키움은 증권사 이름을 넣지 않던 형식을 유지한다.
-            val prefix = if (broker == Broker.KIS) "KIS:" else ""
+            val prefix = when (broker) {
+                Broker.KIS, Broker.UPBIT -> "$broker:"
+                Broker.KIWOOM, null -> ""
+            }
             return "$prefix$label:$account".hashCode().toUInt().toString(16)
         }
 
     fun memoText(key: String) = memos[key]?.text.orEmpty()
 
-    /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시가 없어 실전투자 거래만 보낸다. */
+    /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시와 코인이 없어 실전투자 주식 거래만 보낸다. */
     fun journalLink(target: MemoTarget): String? {
         val trade = target.trade ?: return null
+        if (trade.market == Market.CRYPTO) return null
         if ((trade.account ?: session)?.credentials?.server != Server.REAL || trade.side != TradeSide.BUY) return null
         if (trade.price <= 0 || trade.quantity <= 0) return null
         return journalLink(webUrl, trade, memoText(target.key).ifBlank { memoText(target.stockKey) })

@@ -112,6 +112,7 @@ class KisAccountSource(private val client: KisClient) : AccountSource {
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage = when (market) {
         Market.KR -> domesticTrades(from, to)
         Market.US -> overseasTrades(from, to)
+        Market.CRYPTO -> TradePage(emptyList(), truncated = false)
     }
 
     /** 최근 3개월과 그 이전은 서로 다른 API로 조회해야 한다. */

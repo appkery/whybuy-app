@@ -16,6 +16,13 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
         usd("KO", "코카콜라", 60, 63.10, 61.85),
     )
 
+    private val coins = listOf(
+        coin("BTC", "비트코인", 0.0425, 98_400_000.0, 131_200_000.0),
+        coin("XRP", "리플", 850.0, 3_120.0, 2_875.0),
+    )
+
+    override val markets = Market.entries
+
     override suspend fun accountNumber() = "0000000000"
 
     override suspend fun domestic() = DomesticAccount(
@@ -37,6 +44,15 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
         holdings = usHoldings,
     )
 
+    override suspend fun crypto() = CryptoAccount(
+        cash = 640_000.0,
+        orderable = 640_000.0,
+        invested = coins.sumOf { it.averagePrice * it.quantity },
+        value = coins.sumOf { it.value },
+        profit = coins.sumOf { it.profit },
+        holdings = coins,
+    )
+
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
         val all = when (market) {
             Market.KR -> listOf(
@@ -48,6 +64,10 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
             Market.US -> listOf(
                 trade(market, 6, "AAPL", "애플", TradeSide.BUY, 4.0, 226.30),
                 trade(market, 22, "KO", "코카콜라", TradeSide.BUY, 60.0, 63.10),
+            )
+            Market.CRYPTO -> listOf(
+                trade(market, 9, "BTC", "비트코인", TradeSide.BUY, 0.0125, 127_500_000.0),
+                trade(market, 33, "XRP", "리플", TradeSide.BUY, 850.0, 3_120.0),
             )
         }
         val range = from.toString().replace("-", "")..to.toString().replace("-", "")
@@ -65,16 +85,19 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
     )
 
     private fun krw(symbol: String, name: String, quantity: Int, average: Int, current: Int) =
-        holding(Market.KR, symbol, name, quantity, average.toDouble(), current.toDouble(), 1.0)
+        holding(Market.KR, symbol, name, quantity.toDouble(), average.toDouble(), current.toDouble(), 1.0)
 
     private fun usd(symbol: String, name: String, quantity: Int, average: Double, current: Double) =
-        holding(Market.US, symbol, name, quantity, average, current, RATE)
+        holding(Market.US, symbol, name, quantity.toDouble(), average, current, RATE)
+
+    private fun coin(symbol: String, name: String, quantity: Double, average: Double, current: Double) =
+        holding(Market.CRYPTO, symbol, name, quantity, average, current, 1.0)
 
     private fun holding(
-        market: Market, symbol: String, name: String, quantity: Int,
+        market: Market, symbol: String, name: String, quantity: Double,
         average: Double, current: Double, rate: Double,
     ) = Holding(
-        market, symbol, name, quantity.toDouble(), average, current,
+        market, symbol, name, quantity, average, current,
         value = current * quantity,
         profit = (current - average) * quantity,
         profitRate = (current / average - 1) * 100,
