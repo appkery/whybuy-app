@@ -7,6 +7,10 @@ enum class Market(val label: String, val title: String, val currency: String, va
     KR("국내", "국내 주식", "KRW", "주"),
     US("미국", "미국 주식", "USD", "주"),
     CRYPTO("코인", "코인", "KRW", "개"),
+    PENSION("퇴직연금", "퇴직연금", "KRW", "");
+
+    /** 직접 적는 퇴직연금에는 거래 내역이 없다. */
+    val hasTrades get() = this != PENSION
 }
 
 data class Holding(
@@ -24,6 +28,8 @@ data class Holding(
     val lot: String = "",
     /** 여러 계좌를 합쳐 볼 때 이 종목을 가진 계좌. */
     val accounts: List<Session> = emptyList(),
+    /** 직접 적은 금액이면 확인한 날. 조회한 금액이면 null이다. */
+    val asOf: LocalDate? = null,
 ) {
     val stockKey get() = stockKey(market, symbol)
     val rowKey get() = "$stockKey:$lot"
@@ -63,6 +69,15 @@ data class CryptoAccount(
     val holdings: List<Holding>,
     /** 거래되는 시장이 없어 평가금액에서 뺀 코인. */
     val unpriced: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
+/** 직접 적은 퇴직연금의 합계. */
+data class PensionBalance(
+    val invested: Double,
+    val value: Double,
+    val profit: Double,
+    val holdings: List<Holding>,
     val missing: List<String> = emptyList(),
 )
 
@@ -153,6 +168,7 @@ interface AccountSource {
     suspend fun domestic(): DomesticAccount
     suspend fun overseas(): OverseasAccount
     suspend fun crypto(): CryptoAccount = error("코인을 지원하지 않는 계좌입니다.")
+    suspend fun pension(): PensionBalance = error("퇴직연금을 지원하지 않는 계좌입니다.")
     suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage
 }
 

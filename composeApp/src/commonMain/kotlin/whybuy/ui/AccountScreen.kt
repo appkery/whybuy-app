@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +63,7 @@ fun AccountScreen(state: AppState, lock: AppLock?) = Column(Modifier.fillMaxSize
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilterTabs(Tab.entries, state.tab, { it.label }, state::show)
+                FilterTabs(if (state.session?.pension != null) listOf(Tab.HOLDINGS) else Tab.entries, state.tab, { it.label }, state::show)
                 Spacer(Modifier.weight(1f))
                 if (state.tab == Tab.TRADES) FilterTabs(Period.entries, state.period, { it.label }, state::changePeriod)
             }
@@ -101,11 +102,35 @@ private fun Header(state: AppState, lock: AppLock?) {
             style = MaterialTheme.typography.bodySmall,
         ) else AccountMenu(state, session)
         Spacer(Modifier.weight(1f))
-        TextLink(if (state.refreshing) "불러오는 중" else "새로고침", state::refresh, enabled = !state.refreshing)
+        if (session.pension == null) TextLink(if (state.refreshing) "불러오는 중" else "새로고침", state::refresh, enabled = !state.refreshing)
         if (lock?.available == true) LockMenu(lock)
         if (session.sample) PrimaryButton("계좌 연결하기", state::disconnect)
-        else if (!session.combined) TextLink("연결 해제", state::disconnect)
+        else if (session.pension != null) {
+            TextLink("금액 수정", state::startEditing)
+            DeletePension(state, session)
+        } else if (!session.combined) TextLink("연결 해제", state::disconnect)
     }
+}
+
+/** 직접 적은 내용은 다시 불러올 수 없으므로 지우기 전에 묻는다. */
+@Composable
+private fun DeletePension(state: AppState, session: Session) {
+    var asking by remember(session) { mutableStateOf(false) }
+    TextLink("삭제", { asking = true })
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("${session.shortName}를 삭제할까요?", style = MaterialTheme.typography.titleLarge) },
+        text = { Text("적어 둔 상품과 금액이 지워지고 되돌릴 수 없습니다. 다시 추가해도 산 이유는 이어지지 않습니다.") },
+        confirmButton = {
+            PrimaryButton("삭제", {
+                asking = false
+                state.disconnect()
+            })
+        },
+        dismissButton = { OutlineButton("취소", { asking = false }) },
+        shape = Rounded,
+        containerColor = Palette.surface,
+    )
 }
 
 @Composable
@@ -140,7 +165,7 @@ private fun AccountMenu(state: AppState, current: Session) {
                 HorizontalDivider()
             }
             state.accounts.forEach { account ->
-                AccountItem(brokerName(account), account.maskedNumber.ifEmpty { "코인" }, account.sameAccount(current)) {
+                AccountItem(brokerName(account), account.pension?.let { "${formatDate(it.asOf)} 기준" } ?: account.maskedNumber.ifEmpty { "코인" }, account.sameAccount(current)) {
                     open = false
                     state.switchTo(account)
                 }
@@ -169,11 +194,15 @@ private fun AccountItem(name: String, caption: String, selected: Boolean, onClic
     onClick = onClick,
 )
 
-private fun combinedCaption(members: List<Session>) = "실전투자 ${members.size}개"
+private fun combinedCaption(members: List<Session>): String {
+    val pensions = members.count { it.pension != null }
+    return listOf("실전투자" to members.size - pensions, "IRP" to pensions)
+        .filter { it.second > 0 }.joinToString(" · ") { "${it.first} ${it.second}개" }
+}
 
 private fun brokerName(session: Session) =
     // 모의투자가 없는 업비트는 구분을 붙이지 않는다.
-    if (session.broker == Broker.UPBIT) Broker.UPBIT.label else "${session.broker?.label.orEmpty()} ${session.label}"
+    if (session.broker == Broker.UPBIT || session.pension != null) session.shortName else "${session.broker?.label.orEmpty()} ${session.label}"
 
 @Composable
 private fun Summary(state: AppState) {
@@ -181,18 +210,20 @@ private fun Summary(state: AppState) {
     val kr = state.domestic.valueOrNull
     val us = state.overseas.valueOrNull
     val crypto = state.crypto.valueOrNull
+    val pension = state.pension.valueOrNull
     Column(Modifier.fillMaxWidth().padding(24.dp)) {
         // 일부를 못 불러왔으면 합계인 것처럼 보이지 않게 이름을 바꾼다.
         val loaded = listOfNotNull(
             Market.KR.takeIf { kr != null }, Market.US.takeIf { us != null }, Market.CRYPTO.takeIf { crypto != null },
+            Market.PENSION.takeIf { pension != null },
         )
         val shown = loaded.ifEmpty { markets }
         val label = when {
             shown.size == 1 -> "${shown.single().title} 평가금액"
-            Market.CRYPTO in shown -> "평가금액 (${shown.joinToString(" + ") { it.label }})"
+            Market.CRYPTO in shown || Market.PENSION in shown -> "평가금액 (${shown.joinToString(" + ") { it.label }})"
             else -> "주식 평가금액 (국내 + 미국)"
         }
-        val partial = listOf(kr?.missing, us?.missing, crypto?.missing).any { !it.isNullOrEmpty() }
+        val partial = listOf(kr?.missing, us?.missing, crypto?.missing, pension?.missing).any { !it.isNullOrEmpty() }
         Text(
             if (partial) "$label · 불러오지 못한 계좌 제외" else label,
             color = if (partial) MaterialTheme.colorScheme.error else Palette.muted,
@@ -202,9 +233,9 @@ private fun Summary(state: AppState) {
             Text(if (state.refreshing) "불러오는 중" else "—", style = MaterialTheme.typography.headlineLarge)
             return@Column
         }
-        val value = (kr?.value ?: 0.0) + (us?.valueKrw ?: 0.0) + (crypto?.value ?: 0.0)
-        val profit = (kr?.profit ?: 0.0) + (us?.profitKrw ?: 0.0) + (crypto?.profit ?: 0.0)
-        val invested = (kr?.invested ?: 0.0) + (us?.investedKrw ?: 0.0) + (crypto?.invested ?: 0.0)
+        val value = (kr?.value ?: 0.0) + (us?.valueKrw ?: 0.0) + (crypto?.value ?: 0.0) + (pension?.value ?: 0.0)
+        val profit = (kr?.profit ?: 0.0) + (us?.profitKrw ?: 0.0) + (crypto?.profit ?: 0.0) + (pension?.profit ?: 0.0)
+        val invested = (kr?.invested ?: 0.0) + (us?.investedKrw ?: 0.0) + (crypto?.invested ?: 0.0) + (pension?.invested ?: 0.0)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(formatMoney(value, "KRW"), style = MaterialTheme.typography.headlineLarge)
             Text(
@@ -226,6 +257,9 @@ private fun Summary(state: AppState) {
                 Figure("코인 계좌 원화", formatMoney(it.cash, "KRW"))
                 if (kr == null) Figure("주문 가능", formatMoney(it.orderable, "KRW"))
             }
+            pension?.holdings?.mapNotNull { it.asOf }?.takeIf { it.isNotEmpty() }?.let { dates ->
+                Figure("퇴직연금 기준일", setOf(dates.min(), dates.max()).joinToString(" ~ ") { formatDate(it) })
+            }
         }
     }
 }
@@ -244,6 +278,7 @@ private fun LazyListScope.holdings(state: AppState) {
     market(Market.KR, state.domestic, { it.holdings }, { it.missing })
     market(Market.US, state.overseas, { it.holdings }, { it.missing })
     market(Market.CRYPTO, state.crypto, { it.holdings }, { it.missing })
+    market(Market.PENSION, state.pension, { it.holdings }, { it.missing })
     val unpriced = state.crypto.valueOrNull?.unpriced.orEmpty()
     if (unpriced.isNotEmpty()) item {
         Note("거래되는 시장이 없어 평가금액에서 뺀 코인: ${unpriced.joinToString(", ")}")
@@ -298,7 +333,13 @@ private fun HoldingRow(state: AppState, holding: Holding) {
         1 -> " · ${holding.accounts.single().shortName}"
         else -> " · 계좌 ${holding.accounts.size}개"
     }
-    ReasonRow(state, target, holding.name, holding.symbol + owner) {
+    ReasonRow(state, target, holding.name, holding.caption + owner) {
+        if (holding.market == Market.PENSION) {
+            Cell(1f, formatMoney(holding.averagePrice * holding.quantity, currency), "매입금액")
+            Cell(1f, formatMoney(holding.value, currency), "평가금액")
+            Cell(1f, formatSignedMoney(holding.profit, currency), formatRate(holding.profitRate), Palette.change(holding.profit))
+            return@ReasonRow
+        }
         // 입금받은 코인은 산 가격을 알 수 없다.
         val unknownCost = holding.market == Market.CRYPTO && holding.averagePrice <= 0
         Cell(

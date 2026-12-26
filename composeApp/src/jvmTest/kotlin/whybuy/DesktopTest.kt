@@ -215,8 +215,61 @@ class DesktopTest {
         render("combined-upbit", state)
         state.startAdding()
         render("add-account", state)
-        render("add-upbit-account", state, click = Offset(660f, 276f))
-        render("add-kis-account", state, click = Offset(535f, 276f))
+        render("add-upbit-account", state, click = Offset(660f, 260f))
+        render("add-kis-account", state, click = Offset(535f, 260f))
+    }
+
+    @Test
+    fun pensionsSurviveReload() {
+        val file = Files.createTempDirectory("whybuy").resolve("nested/pensions.json")
+        val pensions = listOf(
+            PensionAccount("우리은행", LocalDate(2026, 12, 1), listOf(PensionProduct("a", "정기예금", 1_000_000, 1_050_000))),
+        )
+        assertEquals(emptyList(), FilePensionStore(file).load())
+        FilePensionStore(file).save(pensions)
+        assertEquals(pensions, FilePensionStore(file).load())
+    }
+
+    @Test
+    fun rendersPension() {
+        val memos = object : MemoStore {
+            override fun load() = emptyList<Memo>()
+            override fun save(memos: List<Memo>) = Unit
+        }
+        val today = LocalDate(2026, 12, 26)
+        val sample = SampleAccountSource(today)
+        val state = AppState(
+            CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), memos,
+            {
+                object : AccountSource by sample {
+                    override val markets = listOf(Market.KR, Market.US)
+                    override suspend fun accountNumber() = "1234567811"
+                }
+            },
+            { today },
+        )
+        state.start()
+        render("connect-irp", state, click = Offset(440f, 279f))
+        state.connect(Credentials(Server.REAL, "key", "secret"))
+        state.savePension(PensionAccount("신한은행", today, listOf(PensionProduct("c", "정기예금 6개월", 500_000, 507_500))))
+        state.savePension(
+            PensionAccount(
+                "우리은행", LocalDate(2026, 12, 1),
+                listOf(
+                    PensionProduct("a", "정기예금 1년", 10_000_000, 10_240_000),
+                    PensionProduct("b", "미래에셋 TDF 2045", 6_000_000, 5_870_000),
+                ),
+            ),
+        )
+        state.selected = state.target(state.pension.valueOrNull!!.holdings.first())
+        render("irp-holdings", state)
+        render("irp-menu", state, click = Offset(200f, 28f))
+        render("irp-delete", state, click = Offset(1140f, 28f))
+        state.startEditing()
+        render("irp-edit", state)
+        state.cancelEditing()
+        state.showCombined()
+        render("combined-irp", state)
     }
 
     private fun render(name: String, state: AppState, click: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {

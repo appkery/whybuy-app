@@ -40,6 +40,7 @@ fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
                         Text("계좌에 연결하고 있습니다", Modifier.padding(top = 16.dp), color = Palette.muted)
                     }
                 }
+            state.editing != null -> PensionEditScreen(state, state.editing!!)
             state.session == null || state.adding -> ConnectScreen(state)
             else -> AccountScreen(state, lock)
         }
@@ -48,7 +49,9 @@ fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
 
 @Composable
 private fun ConnectScreen(state: AppState) {
-    var broker by remember { mutableStateOf(Broker.KIWOOM) }
+    // null이면 키 없이 직접 적는 IRP다.
+    var selected by remember { mutableStateOf<Broker?>(Broker.KIWOOM) }
+    val broker = selected ?: Broker.KIWOOM
     var account by remember { mutableStateOf("") }
     var server by remember { mutableStateOf(Server.REAL) }
     var appKey by remember { mutableStateOf("") }
@@ -60,13 +63,22 @@ private fun ConnectScreen(state: AppState) {
         Column(Modifier.widthIn(max = 440.dp).padding(vertical = 56.dp, horizontal = 24.dp)) {
             Text(if (state.adding) "계좌 추가" else "오늘, 왜 샀나요?", style = ThesisType.title)
             Text(
-                if (state.adding) "키는 계좌마다 다릅니다. 추가할 계좌로 발급받은 키를 입력하세요."
+                if (selected == null) "은행 앱에서 확인한 금액을 직접 적으세요. 자동으로 갱신되지 않습니다."
+                else if (state.adding) "키는 계좌마다 다릅니다. 추가할 계좌로 발급받은 키를 입력하세요."
                 else "증권사와 업비트 계좌를 불러오고, 종목마다 산 이유를 적어두세요.",
                 Modifier.padding(top = 12.dp, bottom = 32.dp),
                 color = Palette.muted,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                RadioGroup("증권사·거래소", Broker.entries, broker, { it.label }) { broker = it }
+            RadioGroup("증권사·거래소", Broker.entries + null, selected, { it?.label ?: "IRP 직접 입력" }) { selected = it }
+            if (selected == null) {
+                PensionForm(
+                    state, original = null,
+                    cancelLabel = if (state.adding) "취소" else "샘플 데이터로 둘러보기",
+                    onCancel = if (state.adding) state::cancelAdding else state::openSample,
+                )
+                return@Column
+            }
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (broker != Broker.UPBIT) RadioGroup("구분", Server.entries, server, { it.label }) { server = it }
                 if (broker == Broker.KIS) {
                     Field("계좌번호 10자리", account, { account = it }, placeholder = "12345678-01")

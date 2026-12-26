@@ -53,6 +53,16 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
         holdings = coins,
     )
 
+    override suspend fun pension() = PensionSource(
+        PensionAccount(
+            "샘플은행", today,
+            listOf(
+                PensionProduct("sample-deposit", "정기예금 1년", 10_000_000, 10_240_000),
+                PensionProduct("sample-tdf", "TDF 2045", 6_000_000, 6_870_000),
+            ),
+        ),
+    ).pension()
+
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
         val all = when (market) {
             Market.KR -> listOf(
@@ -69,6 +79,7 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
                 trade(market, 9, "BTC", "비트코인", TradeSide.BUY, 0.0125, 127_500_000.0),
                 trade(market, 33, "XRP", "리플", TradeSide.BUY, 850.0, 3_120.0),
             )
+            Market.PENSION -> emptyList()
         }
         val range = from.toString().replace("-", "")..to.toString().replace("-", "")
         return TradePage(all.filter { it.date in range }, truncated = false)

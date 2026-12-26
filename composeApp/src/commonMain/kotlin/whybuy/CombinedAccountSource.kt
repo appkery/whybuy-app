@@ -57,6 +57,18 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
         )
     }
 
+    override suspend fun pension(): PensionBalance {
+        val (loaded, missing) = fetch(Market.PENSION) { it.pension() }
+        val accounts = loaded.map { it.second }
+        return PensionBalance(
+            invested = accounts.sumOf { it.invested },
+            value = accounts.sumOf { it.value },
+            profit = accounts.sumOf { it.profit },
+            holdings = mergeHoldings(loaded.map { (session, account) -> session to account.holdings }),
+            missing = missing,
+        )
+    }
+
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
         val (loaded, missing) = fetch(market) { it.trades(market, from, to) }
         return TradePage(

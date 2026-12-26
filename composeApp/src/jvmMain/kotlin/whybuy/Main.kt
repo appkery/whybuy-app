@@ -58,6 +58,7 @@ fun main() {
                     }
                 },
                 webUrl = System.getenv("WHYBUY_WEB_URL") ?: WEB_URL,
+                pensionStore = FilePensionStore(appDataDirectory().resolve("pensions.json")),
             )
         }
         val lock = remember {

@@ -3,6 +3,7 @@ package whybuy
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
+import kotlinx.datetime.LocalDate
 
 fun formatNumber(value: Double, decimals: Int = 0): String {
     val scale = 10.0.pow(decimals).toLong()
@@ -40,6 +41,11 @@ fun formatQuantity(value: Double): String =
 
 fun formatDate(yyyymmdd: String) =
     if (yyyymmdd.length == 8) "${yyyymmdd.take(4)}.${yyyymmdd.substring(4, 6)}.${yyyymmdd.drop(6)}" else yyyymmdd
+
+fun formatDate(date: LocalDate) = formatDate(date.toString().replace("-", ""))
+
+/** 이름 아래에 적는 말. 직접 적은 상품에는 종목 코드 대신 확인한 날을 보여준다. */
+val Holding.caption get() = asOf?.let { "${formatDate(it)} 기준" } ?: symbol
 
 fun maskAccount(number: String) =
     if (number.length < 8) number else number.take(4) + "-••" + number.substring(6, 8)
