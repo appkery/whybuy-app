@@ -46,7 +46,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -439,7 +438,7 @@ private fun TradeRow(state: AppState, trade: Trade) {
     }
 }
 
-/** 숫자 줄 아래에 산 이유를 고운바탕으로 보여주는 행. 보유 종목과 거래 내역이 함께 쓴다. */
+/** 적어둔 이유가 있으면 숫자 줄 아래에 고운바탕으로 보여주는 행. 보유 종목과 거래 내역이 함께 쓴다. */
 @Composable
 private fun ReasonRow(
     state: AppState,
@@ -448,7 +447,7 @@ private fun ReasonRow(
     caption: String,
     cells: @Composable RowScope.() -> Unit,
 ) {
-    val reason = state.memoText(target.key)
+    val reason = state.memoText(target.key).lineSequence().firstOrNull { it.isNotBlank() }
     val selected = state.selected?.key == target.key
     HorizontalDivider()
     Column(
@@ -464,15 +463,15 @@ private fun ReasonRow(
             }
             cells()
         }
-        Text(
-            reason.lineSequence().firstOrNull { it.isNotBlank() } ?: "이유 적기",
-            Modifier.padding(top = 8.dp),
-            color = if (reason.isBlank()) Palette.muted else Palette.ink,
-            textDecoration = if (reason.isBlank()) TextDecoration.Underline else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = if (reason.isBlank()) MaterialTheme.typography.bodySmall else ThesisType.body,
-        )
+        reason?.let {
+            Text(
+                it,
+                Modifier.padding(top = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = ThesisType.body,
+            )
+        }
     }
 }
 
