@@ -107,8 +107,8 @@ class AppState(
     var period by mutableStateOf(Period.MONTH); private set
     var tab by mutableStateOf(Tab.HOLDINGS); private set
     var selected by mutableStateOf<MemoTarget?>(null)
-    /** 접어 둔 시장. 보유 종목과 거래 내역, 모든 계좌가 함께 쓴다. */
-    var collapsed by mutableStateOf<Set<Market>>(emptySet()); private set
+    /** 직접 접거나(true) 펼친(false) 시장. 보유 종목과 거래 내역, 모든 계좌가 함께 쓴다. */
+    private var folds by mutableStateOf<Map<Market, Boolean>>(emptyMap())
 
     var memos by mutableStateOf<Map<String, Memo>>(emptyMap()); private set
     var memoError by mutableStateOf<String?>(null); private set
@@ -355,8 +355,13 @@ class AppState(
         selected = null
     }
 
-    fun toggle(market: Market) {
-        collapsed = if (market in collapsed) collapsed - market else collapsed + market
+    /** 직접 접거나 펼치지 않았으면 보여줄 내용이 없는([empty]) 시장만 접는다. */
+    fun isCollapsed(market: Market, empty: Boolean) = folds[market] ?: empty
+
+    fun toggle(market: Market, empty: Boolean) {
+        val next = !isCollapsed(market, empty)
+        // 기본 상태로 돌아오면 기록을 지워, 나중에 내용이 생기거나 없어질 때 다시 따라가게 한다.
+        folds = if (next == empty) folds - market else folds + (market to next)
     }
 
     fun changePeriod(next: Period) {

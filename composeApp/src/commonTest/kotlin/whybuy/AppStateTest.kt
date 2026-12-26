@@ -2,6 +2,7 @@ package whybuy
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -269,12 +270,25 @@ class AppStateTest {
         val state = accounts(MemoryCredentials(listOf(saved("1111"), saved("2222"))))
         state.start()
         advanceUntilIdle()
-        state.toggle(Market.US)
+        state.toggle(Market.US, empty = false)
         state.switchTo(state.accounts.first())
         advanceUntilIdle()
-        assertEquals(setOf(Market.US), state.collapsed)
-        state.toggle(Market.US)
-        assertTrue(state.collapsed.isEmpty())
+        assertTrue(state.isCollapsed(Market.US, empty = false))
+        assertFalse(state.isCollapsed(Market.KR, empty = false))
+        state.toggle(Market.US, empty = false)
+        assertFalse(state.isCollapsed(Market.US, empty = false))
+    }
+
+    @Test
+    fun collapsesEmptyMarketsUntilOpened() = runTest {
+        val state = state()
+        assertTrue(state.isCollapsed(Market.US, empty = true))
+        state.toggle(Market.US, empty = true)
+        assertFalse(state.isCollapsed(Market.US, empty = true))
+        // 다시 접으면 기본 상태로 돌아가, 종목이 생겼을 때 펼쳐진다.
+        state.toggle(Market.US, empty = true)
+        assertTrue(state.isCollapsed(Market.US, empty = true))
+        assertFalse(state.isCollapsed(Market.US, empty = false))
     }
 
     @Test
