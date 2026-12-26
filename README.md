@@ -17,11 +17,13 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 
 키가 없어도 첫 화면의 "샘플 데이터로 둘러보기"로 화면을 볼 수 있습니다.
 
-## 테스트와 배포
+## 테스트와 빌드
 
 ```bash
 ./gradlew :composeApp:jvmTest
 ```
+
+서명하지 않은 DMG (본인 확인용):
 
 ```bash
 ./gradlew :composeApp:packageDmg
@@ -46,13 +48,24 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 
 ## 배포
 
-Apple Developer ID 인증서로 서명해야 합니다. 서명하지 않으면 앱을 업데이트할 때마다 키체인 허용을 다시 묻습니다.
+서명과 공증을 마친 DMG를 만들려면 Apple Developer Program 가입이 필요합니다. 처음 한 번만 준비합니다.
+
+1. [인증서 페이지](https://developer.apple.com/account/resources/certificates/list)에서 **Developer ID Application** 인증서를 만들어 이 Mac의 키체인에 추가합니다.
+2. [Apple 계정](https://account.apple.com)에서 앱 암호를 만듭니다.
+3. 공증 정보를 키체인에 저장합니다. Apple ID, 팀 ID, 앱 암호를 차례로 묻습니다.
 
 ```bash
-./gradlew :composeApp:packageDmg -Pwhybuy.signIdentity="Developer ID Application: 이름 (팀 ID)"
+xcrun notarytool store-credentials whybuy-notary
 ```
 
-다른 사람에게 배포하려면 Apple 공증(notarization)도 필요하며, 아직 설정하지 않았습니다.
+그다음부터는 배포할 때마다 이 명령만 실행합니다. 테스트, 빌드, 서명, 공증, 확인을 차례로 하고 하나라도 실패하면 멈춥니다.
+
+```bash
+./scripts/release-mac.sh
+```
+
+DMG는 `composeApp/build/compose/binaries/main/dmg`에 생깁니다. 버전은 `composeApp/build.gradle.kts`의 `packageVersion`에서 바꿉니다.
+빌드한 Mac과 같은 종류의 칩에서만 실행됩니다. Apple Silicon에서 만든 DMG는 Intel Mac에서 열리지 않습니다.
 
 ## 사용하는 키움 API
 
