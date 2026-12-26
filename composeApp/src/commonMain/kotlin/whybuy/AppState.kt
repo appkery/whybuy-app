@@ -80,6 +80,8 @@ class AppState(
     },
     private val webUrl: String = WEB_URL,
     private val pensionStore: PensionStore = SessionPensionStore(),
+    /** 이 컴퓨터에서 스크린샷을 읽을 수 없으면 null이다. */
+    val screenshotReader: ScreenshotReader? = null,
 ) {
     /** 키로 연결한 계좌. */
     private var connected by mutableStateOf<List<Session>>(emptyList())

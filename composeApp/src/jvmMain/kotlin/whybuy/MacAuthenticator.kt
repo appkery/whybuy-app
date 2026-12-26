@@ -1,7 +1,6 @@
 package whybuy
 
 import com.sun.jna.Callback
-import com.sun.jna.Function
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.NativeLibrary
@@ -44,32 +43,25 @@ object MacAuthenticator : Authenticator {
         withContext(Dispatchers.IO + NonCancellable) {
             mutex.withLock {
                 reply = CompletableDeferred()
-                val type = checkNotNull(objc.getFunction("objc_getClass").invokePointer(arrayOf("LAContext")))
-                val context = checkNotNull(send(send(type, "alloc"), "init"))
+                val type = ObjC.type("LAContext")
+                val context = checkNotNull(ObjC.send(ObjC.send(type, "alloc"), "init"))
                 val text = core.CFStringCreateWithCharacters(null, reason.toCharArray(), NativeLong(reason.length.toLong()))
                 try {
-                    if (!interactive) send(context, "setInteractionNotAllowed:", 1.toByte())
-                    send(context, "evaluatePolicy:localizedReason:reply:", DEVICE_OWNER, text, block)
+                    if (!interactive) ObjC.send(context, "setInteractionNotAllowed:", 1.toByte())
+                    ObjC.send(context, "evaluatePolicy:localizedReason:reply:", DEVICE_OWNER, text, block)
                     reply.await()
                 } finally {
                     core.CFRelease(text)
-                    send(context, "release")
+                    ObjC.send(context, "release")
                 }
             }
         }
 
     private val core = Native.load("CoreFoundation", CoreFoundationLibrary::class.java)
-    private val objc = NativeLibrary.getInstance("objc")
-    private val sendMessage: Function = objc.getFunction("objc_msgSend")
 
     // LAContext 클래스를 쓰려면 프레임워크가 올라와 있어야 한다.
     @Suppress("unused")
     private val framework = NativeLibrary.getInstance("LocalAuthentication")
-
-    private fun send(target: Pointer?, selector: String, vararg arguments: Any): Pointer? =
-        sendMessage.invokePointer(arrayOf(target, selector(selector), *arguments))
-
-    private fun selector(name: String) = objc.getFunction("sel_registerName").invokePointer(arrayOf(name))
 
     private fun interface Reply : Callback {
         fun invoke(block: Pointer?, success: Byte, error: Pointer?)
@@ -79,7 +71,7 @@ object MacAuthenticator : Authenticator {
     private val onReply = Reply { _, success, error ->
         reply.complete(
             if (success.toInt() != 0) SUCCESS
-            else sendMessage.invokeLong(arrayOf(error, selector("code"))),
+            else ObjC.sendLong(error, "code"),
         )
     }
     private val signature = Memory(32).apply { setString(0, "v24@?0B8@\"NSError\"16") }
