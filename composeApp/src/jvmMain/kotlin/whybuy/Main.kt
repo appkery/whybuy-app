@@ -1,8 +1,10 @@
 package whybuy
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -11,13 +13,24 @@ import androidx.compose.ui.window.rememberWindowState
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.HttpTimeout
+import java.awt.AWTEvent
 import java.awt.Dimension
+import java.awt.Toolkit
+import java.awt.event.AWTEventListener
+import java.awt.event.InputEvent
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import whybuy.kis.KisAccountSource
 import whybuy.kis.KisClient
 import whybuy.kis.KisTokens
 import whybuy.kiwoom.KiwoomAccountSource
 import whybuy.kiwoom.KiwoomClient
 import whybuy.ui.App
+
+/** 사용자가 앱을 쓰고 있는지 알 수 있는 이벤트와, 앱으로 돌아왔다는 이벤트. */
+private const val USER_EVENTS = AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK or
+    AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK or AWTEvent.WINDOW_FOCUS_EVENT_MASK
 
 fun main() {
     val http = HttpClient(Java) {
@@ -44,7 +57,32 @@ fun main() {
                 webUrl = System.getenv("WHYBUY_WEB_URL") ?: WEB_URL,
             )
         }
-        LaunchedEffect(Unit) { state.start() }
+        val lock = remember {
+            AppLock(
+                scope = scope,
+                store = FileLockStore(appDataDirectory().resolve("settings.json")),
+                authenticator = defaultAuthenticator(),
+                hasContent = { state.session != null },
+                onLock = state::flushMemos,
+            )
+        }
+        LaunchedEffect(Unit) {
+            if (lock.locked) lock.unlock()
+            // 잠금을 풀기 전에는 키를 읽거나 증권사에 연결하지 않는다.
+            snapshotFlow { lock.locked }.first { !it }
+            state.start()
+        }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(10.seconds)
+                lock.lockIfIdle()
+            }
+        }
+        DisposableEffect(Unit) {
+            val listener = AWTEventListener { if (it is InputEvent) lock.used() else lock.lockIfIdle() }
+            Toolkit.getDefaultToolkit().addAWTEventListener(listener, USER_EVENTS)
+            onDispose { Toolkit.getDefaultToolkit().removeAWTEventListener(listener) }
+        }
         Window(
             title = "왜샀지",
             state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
@@ -54,7 +92,7 @@ fun main() {
             },
         ) {
             window.minimumSize = Dimension(980, 620)
-            App(state)
+            App(state, lock)
         }
     }
 }

@@ -49,10 +49,10 @@ import androidx.compose.ui.unit.dp
 import whybuy.*
 
 @Composable
-fun AccountScreen(state: AppState) = Column(Modifier.fillMaxSize()) {
-    Header(state)
+fun AccountScreen(state: AppState, lock: AppLock?) = Column(Modifier.fillMaxSize()) {
+    Header(state, lock)
     HorizontalDivider()
-    state.connectError?.let {
+    (state.connectError ?: lock?.error)?.let {
         Text(it, Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp), color = MaterialTheme.colorScheme.error)
     }
     Row(Modifier.weight(1f)) {
@@ -80,7 +80,7 @@ fun AccountScreen(state: AppState) = Column(Modifier.fillMaxSize()) {
 }
 
 @Composable
-private fun Header(state: AppState) {
+private fun Header(state: AppState, lock: AppLock?) {
     val session = state.session ?: return
     Row(
         Modifier.fillMaxWidth().height(56.dp).background(Palette.surface).padding(horizontal = 24.dp),
@@ -102,6 +102,7 @@ private fun Header(state: AppState) {
         ) else AccountMenu(state, session)
         Spacer(Modifier.weight(1f))
         TextLink(if (state.refreshing) "불러오는 중" else "새로고침", state::refresh, enabled = !state.refreshing)
+        if (lock?.available == true) LockMenu(lock)
         if (session.sample) PrimaryButton("계좌 연결하기", state::disconnect)
         else TextLink("연결 해제", state::disconnect)
     }

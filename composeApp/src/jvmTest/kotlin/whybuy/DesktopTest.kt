@@ -11,6 +11,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -88,6 +89,54 @@ class DesktopTest {
         assertEquals(emptyList(), store.load())
     }
 
+    /** 창을 띄우지 않는 방식으로 macOS에 물어 답이 돌아오는지 본다. 두 번 물어 블록을 다시 쓸 수 있는지도 확인한다. */
+    @Test
+    fun macAnswersAuthentication() = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Mac")) return@runBlocking
+        repeat(2) {
+            assertEquals(MacAuthenticator.NOT_INTERACTIVE, MacAuthenticator.evaluate("테스트", interactive = false))
+        }
+    }
+
+    @Test
+    fun lockSettingSurvivesReload() {
+        val file = Files.createTempDirectory("whybuy").resolve("nested/settings.json")
+        assertEquals(false, FileLockStore(file).load())
+        FileLockStore(file).save(true)
+        assertEquals(true, FileLockStore(file).load())
+        FileLockStore(file).save(false)
+        assertEquals(false, FileLockStore(file).load())
+        file.writeText("{")
+        assertEquals(true, FileLockStore(file).load())
+    }
+
+    @Test
+    fun rendersLock() {
+        val memos = object : MemoStore {
+            override fun load() = emptyList<Memo>()
+            override fun save(memos: List<Memo>) = Unit
+        }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val state = AppState(
+            scope, SessionCredentialStore(), memos, { error("사용하지 않음") }, { LocalDate(2026, 12, 26) },
+        )
+        state.start()
+        state.openSample()
+        val store = object : LockStore {
+            override fun load() = false
+            override fun save(enabled: Boolean) = Unit
+        }
+        val yes = object : Authenticator {
+            override suspend fun authenticate(reason: String) = true
+        }
+        val lock = AppLock(scope, store, yes, { true }, {})
+        render("lock-menu-off", state, click = Offset(1000f, 28f), lock = lock)
+        lock.changeEnabled(true)
+        render("lock-menu-on", state, click = Offset(1000f, 28f), lock = lock)
+        lock.lock()
+        render("locked", state, lock = lock)
+    }
+
     /** 화면이 예외 없이 그려지는지 확인하고, 눈으로 볼 수 있게 build/screens에 남긴다. */
     @Test
     fun rendersEveryScreen() {
@@ -144,12 +193,12 @@ class DesktopTest {
         render("add-kis-account", state, click = Offset(535f, 276f))
     }
 
-    private fun render(name: String, state: AppState, click: Offset? = null, openUri: (String) -> Unit = {}) {
+    private fun render(name: String, state: AppState, click: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {
         val browser = object : UriHandler {
             override fun openUri(uri: String) = openUri(uri)
         }
         val scene = ImageComposeScene(1180, 780, Density(1f)) {
-            CompositionLocalProvider(LocalUriHandler provides browser) { App(state) }
+            CompositionLocalProvider(LocalUriHandler provides browser) { App(state, lock) }
         }
         try {
             scene.render(0)

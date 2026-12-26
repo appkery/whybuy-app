@@ -7,6 +7,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private val osName = System.getProperty("os.name").orEmpty()
@@ -45,6 +46,22 @@ class FileMemoStore(private val file: Path) : MemoStore {
         val temporary = file.resolveSibling("${file.fileName}.tmp")
         temporary.writeText(json.encodeToString(memos))
         Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+}
+
+fun defaultAuthenticator(): Authenticator? = if (osName.startsWith("Mac")) MacAuthenticator else null
+
+@Serializable
+private data class Settings(val lock: Boolean = false)
+
+class FileLockStore(private val file: Path) : LockStore {
+    /** 파일이 깨졌으면 켜 두었던 것으로 본다. 잠금이 말없이 풀리는 것보다 낫다. */
+    override fun load(): Boolean = file.exists() &&
+        runCatching { Json.decodeFromString<Settings>(file.readText()).lock }.getOrDefault(true)
+
+    override fun save(enabled: Boolean) {
+        file.parent.createDirectories()
+        file.writeText(Json.encodeToString(Settings(enabled)))
     }
 }
 

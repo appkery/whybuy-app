@@ -40,6 +40,13 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 ```
 
+## 앱 잠금
+
+위쪽 메뉴의 "앱 잠금"에서 켭니다. macOS에서만 쓸 수 있고 기본은 꺼져 있습니다.
+켜 두면 앱을 켤 때와 5분 동안 쓰지 않았을 때 잠기고, Touch ID나 Mac 로그인 암호로 엽니다.
+
+옆 사람이 화면을 보지 못하게 막는 기능입니다. 메모 파일은 암호화하지 않으며, 설정 파일을 고칠 수 있는 사람은 잠금을 끌 수 있습니다.
+
 ## 테스트와 빌드
 
 ```bash
@@ -61,6 +68,7 @@ WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 | 계좌별 App Key, Secret Key(App Secret), 계좌번호 | macOS 키체인. 배포한 앱은 `app.whybuy.desktop.credentials`, 개발 실행은 끝에 `.dev`가 붙음. 다른 운영체제에서는 저장하지 않음 |
 | 접근토큰, 잔고, 거래 내역 | 메모리에만 두고 앱을 닫으면 사라짐 |
 | 메모 | `~/Library/Application Support/WhyBuy/memos.json` (암호화하지 않음) |
+| 앱 잠금을 켰는지 | `~/Library/Application Support/WhyBuy/settings.json` |
 
 ### 키 보호 범위
 

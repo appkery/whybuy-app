@@ -22,15 +22,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import whybuy.AppLock
 import whybuy.AppState
 import whybuy.Broker
 import whybuy.Credentials
 import whybuy.Server
 
 @Composable
-fun App(state: AppState) = WhyBuyTheme {
+fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
     Surface(Modifier.fillMaxSize(), color = Palette.background) {
         when {
+            lock?.locked == true -> LockScreen(lock)
             state.starting ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -39,7 +41,7 @@ fun App(state: AppState) = WhyBuyTheme {
                     }
                 }
             state.session == null || state.adding -> ConnectScreen(state)
-            else -> AccountScreen(state)
+            else -> AccountScreen(state, lock)
         }
     }
 }
