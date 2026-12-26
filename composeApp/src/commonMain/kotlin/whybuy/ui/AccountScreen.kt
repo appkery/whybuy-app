@@ -274,30 +274,29 @@ private fun Figure(label: String, value: String) = Column {
 }
 
 private fun LazyListScope.holdings(state: AppState) {
-    fun <T> market(market: Market, load: Load<T>?, rows: (T) -> List<Holding>, missing: (T) -> List<String>) {
+    fun <T> market(
+        market: Market, load: Load<T>?, rows: (T) -> List<Holding>, missing: (T) -> List<String>, note: (T) -> String? = { null },
+    ) {
         if (load == null) return
-        section(state, market, load, "보유한 ${market.title}이 없습니다.", { state.sort?.apply(rows(it)) ?: rows(it) }, missing, { HoldingHeader(state, market) }) {
-            HoldingRow(state, it)
-        }
+        section(
+            state, market, load, "보유한 ${market.title}이 없습니다.", { state.sort?.apply(rows(it)) ?: rows(it) }, missing, note,
+            { HoldingHeader(state, market) },
+        ) { HoldingRow(state, it) }
     }
     market(Market.KR, state.domestic, { it.holdings }, { it.missing })
     market(Market.US, state.overseas, { it.holdings }, { it.missing })
-    market(Market.CRYPTO, state.crypto, { it.holdings }, { it.missing })
-    market(Market.PENSION, state.pension, { it.holdings }, { it.missing })
-    val unpriced = state.crypto.valueOrNull?.unpriced.orEmpty()
-    if (unpriced.isNotEmpty() && Market.CRYPTO !in state.collapsed) item {
-        Note("거래되는 시장이 없어 평가금액에서 뺀 코인: ${unpriced.joinToString(", ")}")
+    market(Market.CRYPTO, state.crypto, { it.holdings }, { it.missing }) { account ->
+        account.unpriced.takeIf { it.isNotEmpty() }?.let { "거래되는 시장이 없어 평가금액에서 뺀 코인: ${it.joinToString(", ")}" }
     }
+    market(Market.PENSION, state.pension, { it.holdings }, { it.missing })
 }
 
 private fun LazyListScope.trades(state: AppState) {
     state.trades.forEach { (market, load) ->
-        section(state, market, load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing }) {
-            TradeRow(state, it)
-        }
-        if (load.valueOrNull?.truncated == true && market !in state.collapsed) item {
-            Note("거래가 많아 일부만 표시했습니다. 기간을 줄여서 조회하세요.")
-        }
+        section(
+            state, market, load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing },
+            { if (it.truncated) "거래가 많아 일부만 표시했습니다. 기간을 줄여서 조회하세요." else null },
+        ) { TradeRow(state, it) }
     }
 }
 
@@ -308,30 +307,42 @@ private fun <S, T> LazyListScope.section(
     empty: String,
     rows: (S) -> List<T>,
     missing: (S) -> List<String>,
+    note: (S) -> String?,
     header: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
-    val collapsed = market in state.collapsed
-    item { SectionTitle(market.title, load.valueOrNull?.let { rows(it).size }, collapsed) { state.toggle(market) } }
+    val nothing = when (load) {
+        Load.Loading -> false
+        is Load.Failed -> true
+        is Load.Ready -> rows(load.value).isEmpty() && note(load.value) == null
+    }
+    val collapsed = state.isCollapsed(market, nothing)
+    // 경고가 접혀 있어도 0건과 조회 실패는 구분되게 한다.
+    val caption = when (load) {
+        Load.Loading -> null
+        is Load.Failed -> "불러오지 못함"
+        is Load.Ready -> "${rows(load.value).size}건"
+    }
+    item { SectionTitle(market.title, caption, collapsed) { state.toggle(market, nothing) } }
+    if (collapsed) return
     when (load) {
-        Load.Loading -> if (!collapsed) item { Note("불러오는 중") }
-        // 접어 두어도 빠진 금액이 있다는 것은 알 수 있게 오류는 남긴다.
+        Load.Loading -> item { Note("불러오는 중") }
         is Load.Failed -> item { Note(load.message, MaterialTheme.colorScheme.error) }
         is Load.Ready -> {
             missing(load.value).forEach { item { Note(it, MaterialTheme.colorScheme.error) } }
-            if (collapsed) return
             val items = rows(load.value)
             if (items.isEmpty()) item { Note(empty) }
             else header?.let { item { it() } }
             itemsIndexed(items) { _, value -> row(value) }
             if (items.isNotEmpty()) item { HorizontalDivider() }
+            note(load.value)?.let { item { Note(it) } }
         }
     }
 }
 
 /** 누르면 그 시장의 목록을 접거나 펼치는 제목. */
 @Composable
-private fun SectionTitle(title: String, count: Int?, collapsed: Boolean, onToggle: () -> Unit) = Row(
+private fun SectionTitle(title: String, caption: String?, collapsed: Boolean, onToggle: () -> Unit) = Row(
     Modifier.padding(top = 16.dp).fillMaxWidth().clip(Rounded)
         .clickable(onClickLabel = if (collapsed) "펼치기" else "접기", role = Role.Button, onClick = onToggle)
         .semantics { stateDescription = if (collapsed) "접힘" else "펼쳐짐" }
@@ -340,7 +351,7 @@ private fun SectionTitle(title: String, count: Int?, collapsed: Boolean, onToggl
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Text(title, style = MaterialTheme.typography.titleMedium)
-    count?.let { Text("${it}건", color = Palette.muted, style = MaterialTheme.typography.bodySmall) }
+    caption?.let { Text(it, color = Palette.muted, style = MaterialTheme.typography.bodySmall) }
     Spacer(Modifier.weight(1f))
     ChevronDown(if (collapsed) Modifier.rotate(-90f) else Modifier)
 }
