@@ -82,6 +82,53 @@ class KiwoomTest {
     }
 
     @Test
+    fun showsUsEtfListedInKoreaAsUs() = runTest {
+        val source = source { id, _ ->
+            when (id) {
+                "kt00018" -> respond(
+                    """{"acnt_evlt_remn_indv_tot":[{"stk_cd":"A360750","stk_nm":"TIGER 미국S&P500","rmnd_qty":"2","evlt_amt":"40000"},
+                    {"stk_cd":"A005930","stk_nm":"삼성전자","rmnd_qty":"1","evlt_amt":"80000"}],$OK}""",
+                )
+                "kt00015" -> respond("""{"trst_ovrl_trde_prps_array":[{"stk_cd":"A360750","stk_nm":"TIGER 미국S&P500"}],$OK}""")
+                else -> respond("""{$OK}""")
+            }
+        }
+        val holdings = source.domestic().holdings
+        assertEquals(listOf(Market.US, Market.KR), holdings.map { it.group })
+        // 원화로 거래하고, 적어 둔 이유도 이어진다.
+        assertEquals("KRW", holdings.first().currency)
+        assertEquals("stock:KR:360750", holdings.first().stockKey)
+        val trade = source.trades(Market.KR, LocalDate(2026, 5, 1), LocalDate(2026, 5, 31)).trades.single()
+        assertEquals(Market.US, trade.group)
+        assertEquals("KRW", trade.currency)
+
+        val (kr, us) = splitByGroup(
+            Load.Ready(MarketRows(holdings)), Load.Failed("조회 실패"), { it.group },
+        )
+        assertEquals(listOf("005930"), kr.valueOrNull!!.rows.map { it.symbol })
+        assertEquals(MarketRows(listOf(holdings.first()), listOf("조회 실패")), us.valueOrNull)
+    }
+
+    @Test
+    fun hidesOnly508540() = runTest {
+        for (reply in listOf(
+            """{"return_code":508540,"return_msg":"조회할 수 없습니다"}""",
+            """{"return_code":20,"return_msg":"[508540:조회할 수 없습니다]"}""",
+        )) {
+            val source = source { _, _ -> respond(reply) }
+            val account = source.overseas()
+            assertTrue(account.holdings.isEmpty() && account.cash.isEmpty())
+            assertEquals(0.0, account.valueKrw)
+            assertTrue(source.trades(Market.US, LocalDate(2026, 5, 1), LocalDate(2026, 5, 31)).trades.isEmpty())
+            // 국내 잔고를 0원으로 잘못 보여주지 않는다.
+            assertFailsWith<KiwoomException> { source.domestic() }
+        }
+        assertFailsWith<KiwoomException> {
+            source { _, _ -> respond("""{"return_code":20,"return_msg":"다른 오류"}""") }.overseas()
+        }
+    }
+
+    @Test
     fun followsContinuationAndPrefersExecutionDate() = runTest {
         val page = source { _, request ->
             val second = request.headers["next-key"] == "page2"

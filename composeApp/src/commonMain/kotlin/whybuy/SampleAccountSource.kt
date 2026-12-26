@@ -21,28 +21,38 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
         coin("XRP", "리플", 850.0, 3_120.0, 2_875.0),
     )
 
+    private val irp = PensionSource(
+        PensionAccount(
+            "샘플은행", today,
+            listOf(
+                PensionProduct("sample-deposit", "정기예금 1년", 10_000_000, 10_240_000),
+                PensionProduct("sample-us", "미국 S&P500 인덱스", 6_000_000, 6_870_000),
+            ),
+        ),
+    )
+
     override val markets = Market.entries
 
     override suspend fun accountNumber() = "0000000000"
 
-    override suspend fun domestic() = DomesticAccount(
+    override suspend fun domestic() = irp.domestic().let { irp -> DomesticAccount(
         deposit = 3_250_000.0,
         depositD2 = 2_840_000.0,
         orderable = 2_840_000.0,
-        invested = krHoldings.sumOf { it.averagePrice * it.quantity },
-        value = krHoldings.sumOf { it.value },
-        profit = krHoldings.sumOf { it.profit },
-        holdings = krHoldings,
-    )
+        invested = krHoldings.sumOf { it.averagePrice * it.quantity } + irp.invested,
+        value = krHoldings.sumOf { it.value } + irp.value,
+        profit = krHoldings.sumOf { it.profit } + irp.profit,
+        holdings = krHoldings + irp.holdings,
+    ) }
 
-    override suspend fun overseas() = OverseasAccount(
+    override suspend fun overseas() = irp.overseas().let { irp -> OverseasAccount(
         cash = listOf(ForeignCash("USD", 1_284.52)),
-        investedKrw = usHoldings.sumOf { it.averagePrice * it.quantity } * RATE,
+        investedKrw = usHoldings.sumOf { it.averagePrice * it.quantity } * RATE + irp.investedKrw,
         valueUsd = usHoldings.sumOf { it.value },
-        valueKrw = usHoldings.sumOf { it.valueKrw },
-        profitKrw = usHoldings.sumOf { it.profit } * RATE,
-        holdings = usHoldings,
-    )
+        valueKrw = usHoldings.sumOf { it.valueKrw } + irp.valueKrw,
+        profitKrw = usHoldings.sumOf { it.profit } * RATE + irp.profitKrw,
+        holdings = usHoldings + irp.holdings,
+    ) }
 
     override suspend fun crypto() = CryptoAccount(
         cash = 640_000.0,
@@ -52,16 +62,6 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
         profit = coins.sumOf { it.profit },
         holdings = coins,
     )
-
-    override suspend fun pension() = PensionSource(
-        PensionAccount(
-            "샘플은행", today,
-            listOf(
-                PensionProduct("sample-deposit", "정기예금 1년", 10_000_000, 10_240_000),
-                PensionProduct("sample-tdf", "TDF 2045", 6_000_000, 6_870_000),
-            ),
-        ),
-    ).pension()
 
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
         val all = when (market) {
@@ -79,7 +79,6 @@ class SampleAccountSource(private val today: LocalDate) : AccountSource {
                 trade(market, 9, "BTC", "비트코인", TradeSide.BUY, 0.0125, 127_500_000.0),
                 trade(market, 33, "XRP", "리플", TradeSide.BUY, 850.0, 3_120.0),
             )
-            Market.PENSION -> emptyList()
         }
         val range = from.toString().replace("-", "")..to.toString().replace("-", "")
         return TradePage(all.filter { it.date in range }, truncated = false)

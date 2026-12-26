@@ -29,12 +29,14 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import whybuy.AppState
 import whybuy.FoundProduct
+import whybuy.Market
 import whybuy.PensionAccount
 import whybuy.PensionProduct
 import whybuy.PensionScreenshot
 import whybuy.ScreenshotReader
 import whybuy.Session
 import whybuy.formatNumber
+import whybuy.guessMarket
 import whybuy.newPensionProductId
 import whybuy.parseDate
 import whybuy.parsePensionScreenshots
@@ -60,10 +62,13 @@ internal data class ProductDraft(
     val name: String = "",
     val invested: String = "",
     val value: String = "",
+    /** 직접 고른 시장. null이면 이름으로 짐작한다. */
+    val market: Market? = null,
 ) {
     fun toProduct(): PensionProduct? {
         return PensionProduct(
             id, name.trim().ifEmpty { return null }, parseWon(invested) ?: return null, parseWon(value) ?: return null,
+            market,
         )
     }
 }
@@ -141,7 +146,7 @@ fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCanc
     var typedAsOf by remember { mutableStateOf<String?>(null) }
     val products = remember {
         val saved = original?.pension?.products.orEmpty().map {
-            ProductDraft(it.id, it.name, formatNumber(it.invested.toDouble()), formatNumber(it.value.toDouble()))
+            ProductDraft(it.id, it.name, formatNumber(it.invested.toDouble()), formatNumber(it.value.toDouble()), it.market)
         }
         mutableStateListOf<ProductDraft>().apply { addAll(saved.ifEmpty { listOf(ProductDraft()) }) }
     }
@@ -185,6 +190,9 @@ fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCanc
                 if (products.size > 1) TextLink("빼기", { products.removeAt(index) })
             }
             Field("상품명", product.name, { products[index] = product.copy(name = it) }, placeholder = "정기예금 1년")
+            RadioGroup("보여줄 곳", listOf(Market.KR, Market.US), product.market ?: guessMarket(product.name), { it.title }) {
+                products[index] = product.copy(market = it)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(
                     "매입금액 (원)", product.invested, { products[index] = product.copy(invested = it) },

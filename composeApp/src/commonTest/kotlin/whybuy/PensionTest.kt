@@ -52,22 +52,25 @@ class PensionTest {
         advanceUntilIdle()
         state.savePension(woori)
         advanceUntilIdle()
-        val balance = state.pension.valueOrNull!!
+        val balance = state.domestic.valueOrNull!!
         assertEquals(2_950_000.0, balance.value)
         assertEquals(-50_000.0, balance.profit)
-        assertNull(state.domestic)
+        assertNull(state.overseas)
         assertTrue(state.trades.isEmpty())
         val deposit = balance.holdings.first { it.symbol == "a" }
         state.editMemo(state.target(deposit), "안전하게")
 
-        // 은행과 상품 이름을 고쳐도 이유가 이어진다.
-        val renamed = woori.copy("우리", products = listOf(woori.products.first().copy(name = "예금 1년", value = 1_100_000)))
+        // 은행과 상품 이름, 시장을 고쳐도 이유가 이어진다.
+        val renamed = woori.copy("우리", products = listOf(woori.products.first().copy(name = "예금 1년", value = 1_100_000, market = Market.US)))
         state.startEditing()
         state.savePension(renamed, state.editing)
         advanceUntilIdle()
         assertNull(state.editing)
         assertEquals(listOf(renamed), pensions.saved)
-        assertEquals("안전하게", state.memoText(state.target(state.pension.valueOrNull!!.holdings.single()).key))
+        assertEquals("안전하게", state.memoText(state.target(state.overseas.valueOrNull!!.holdings.single()).key))
+        assertNull(state.domestic)
+        // 퇴직연금을 따로 보여주던 버전이 저장한 이유의 키와 같다.
+        assertEquals("stock:PENSION:a", deposit.stockKey)
 
         state.disconnect()
         advanceUntilIdle()
@@ -94,18 +97,55 @@ class PensionTest {
 
     @Test
     fun combinesWithBrokerAccount() = runTest {
-        val state = state(MemoryPensions(listOf(woori, shinhan)), Keys(listOf(key)))
+        val index = PensionProduct("d", "미국 S&P500 인덱스", 3_000_000, 3_300_000)
+        val state = state(MemoryPensions(listOf(woori, shinhan.copy(products = shinhan.products + index))), Keys(listOf(key)))
         state.start()
         advanceUntilIdle()
         state.showCombined()
         advanceUntilIdle()
-        assertEquals(sample.domestic().value, state.domestic.valueOrNull?.value)
-        val balance = state.pension.valueOrNull!!
-        assertEquals(3_450_000.0, balance.value)
+        val domestic = state.domestic.valueOrNull!!
+        assertEquals(sample.domestic().value + 3_450_000, domestic.value)
+        assertEquals(sample.domestic().deposit, domestic.deposit)
+        val overseas = state.overseas.valueOrNull!!
+        assertEquals(sample.overseas().valueKrw + 3_300_000, overseas.valueKrw)
+        assertEquals("KRW", overseas.holdings.single { it.symbol == "d" }.currency)
         // 이름이 같은 예금이라도 은행이 다르면 따로 보여준다.
-        assertEquals(3, balance.holdings.size)
-        assertEquals("우리은행 IRP", balance.holdings.first().accounts.single().shortName)
+        assertEquals(sample.domestic().holdings.size + 3, domestic.holdings.size)
+        assertEquals("우리은행 IRP", domestic.holdings.single { it.symbol == "a" }.accounts.single().shortName)
         assertEquals(setOf(Market.KR, Market.US), state.trades.keys)
+    }
+
+    /** 거래 내역이 없는 IRP 때문에 조회 실패가 0건처럼 보이면 안 된다. */
+    @Test
+    fun failedTradesStayFailedWithPension() = runTest {
+        val state = AppState(
+            this, Keys(listOf(key)), NoMemos,
+            {
+                object : AccountSource by sample {
+                    override val markets = listOf(Market.KR)
+                    override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage = error("조회 실패")
+                }
+            },
+            { today }, pensionStore = MemoryPensions(listOf(woori)),
+        )
+        state.start()
+        advanceUntilIdle()
+        assertTrue(state.session!!.combined)
+        assertTrue(state.trades[Market.KR] is Load.Failed)
+    }
+
+    @Test
+    fun sortsMixedHoldings() = runTest {
+        val rows = sample.overseas().holdings
+        val byValue = HoldingSort(HoldingColumn.VALUE, true).apply(rows)
+        assertEquals(rows.sortedByDescending { it.valueKrw }, byValue)
+        listOf(true, false).forEach { assertTrue(HoldingSort(HoldingColumn.QUANTITY, it).apply(rows).last().manual) }
+    }
+
+    @Test
+    fun guessesMarketFromName() {
+        listOf("TIGER 미국나스닥100", "KODEX S&P500", "미국채 10년").forEach { assertEquals(Market.US, guessMarket(it)) }
+        listOf("정기예금 1년", "미래에셋 TDF 2045", "").forEach { assertEquals(Market.KR, guessMarket(it)) }
     }
 
     @Test

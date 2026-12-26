@@ -119,7 +119,7 @@ class NhAccountSource(private val client: NhClient) : AccountSource {
                 NhReadApi.US_TRADES,
                 period + mapOf("act_trd_cfc_cd" to "00", "iem_mlf_cd" to "00001", "iem_cd" to ""),
             )
-            Market.CRYPTO, Market.PENSION -> return TradePage(emptyList(), truncated = false)
+            Market.CRYPTO -> return TradePage(emptyList(), truncated = false)
         }
         val trades = pages.rows("Output_0").filter { it.number("trd_qty") != 0.0 }
             .mapNotNull { if (market == Market.KR) domesticTrade(it) else overseasTrade(it) }
