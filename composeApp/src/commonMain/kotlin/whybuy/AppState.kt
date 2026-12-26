@@ -107,6 +107,8 @@ class AppState(
     var period by mutableStateOf(Period.MONTH); private set
     var tab by mutableStateOf(Tab.HOLDINGS); private set
     var selected by mutableStateOf<MemoTarget?>(null)
+    /** 접어 둔 시장. 보유 종목과 거래 내역, 모든 계좌가 함께 쓴다. */
+    var collapsed by mutableStateOf<Set<Market>>(emptySet()); private set
 
     var memos by mutableStateOf<Map<String, Memo>>(emptyMap()); private set
     var memoError by mutableStateOf<String?>(null); private set
@@ -128,7 +130,7 @@ class AppState(
         scope.launch {
             attempt { accountsLock.withLock { loadAccounts() } }.onFailure { connectError = it.message }
             attempt { loadPensions() }.onFailure { connectError = it.message }
-            accounts.firstOrNull()?.let(::open)
+            openDefault()
             starting = false
         }
     }
@@ -236,6 +238,11 @@ class AppState(
         open(Session("모든 계좌", "", CombinedAccountSource(members), credentials = null, members = members))
     }
 
+    /** 합칠 계좌가 둘 이상이면 모든 계좌를, 아니면 첫 계좌를 연다. */
+    private fun openDefault() {
+        if (combinable.size >= 2) showCombined() else accounts.firstOrNull()?.let(::open) ?: close()
+    }
+
     fun openSample() = open(Session("샘플", "0000000000", SampleAccountSource(today()), credentials = null))
 
     /** 보고 있는 계좌의 키나 직접 적은 IRP를 지우고 남은 계좌를 연다. 메모는 그대로 둔다. */
@@ -253,12 +260,8 @@ class AppState(
                 .onSuccess {
                     // 지우는 동안 다른 계좌로 옮겨 갔으면 그 화면을 유지한다.
                     val current = session ?: return@onSuccess
-                    when {
-                        current.sameAccount(target) -> accounts.firstOrNull()?.let(::open) ?: close()
-                        // 합쳐 보던 계좌가 빠졌으면 남은 계좌로 다시 합친다.
-                        current.members.any { it.sameAccount(target) } ->
-                            if (combinable.size >= 2) showCombined() else accounts.firstOrNull()?.let(::open) ?: close()
-                    }
+                    // 합쳐 보던 계좌가 빠졌으면 남은 계좌로 다시 합친다.
+                    if (current.sameAccount(target) || current.members.any { it.sameAccount(target) }) openDefault()
                 }
                 .onFailure { connectError = it.message }
         }
@@ -350,6 +353,10 @@ class AppState(
     fun show(next: Tab) {
         tab = next
         selected = null
+    }
+
+    fun toggle(market: Market) {
+        collapsed = if (market in collapsed) collapsed - market else collapsed + market
     }
 
     fun changePeriod(next: Period) {

@@ -36,9 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -273,49 +276,69 @@ private fun Figure(label: String, value: String) = Column {
 private fun LazyListScope.holdings(state: AppState) {
     fun <T> market(market: Market, load: Load<T>?, rows: (T) -> List<Holding>, missing: (T) -> List<String>) {
         if (load == null) return
-        section(market.title, load, "보유한 ${market.title}이 없습니다.", rows, missing) { HoldingRow(state, it) }
+        section(state, market, load, "보유한 ${market.title}이 없습니다.", rows, missing) { HoldingRow(state, it) }
     }
     market(Market.KR, state.domestic, { it.holdings }, { it.missing })
     market(Market.US, state.overseas, { it.holdings }, { it.missing })
     market(Market.CRYPTO, state.crypto, { it.holdings }, { it.missing })
     market(Market.PENSION, state.pension, { it.holdings }, { it.missing })
     val unpriced = state.crypto.valueOrNull?.unpriced.orEmpty()
-    if (unpriced.isNotEmpty()) item {
+    if (unpriced.isNotEmpty() && Market.CRYPTO !in state.collapsed) item {
         Note("거래되는 시장이 없어 평가금액에서 뺀 코인: ${unpriced.joinToString(", ")}")
     }
 }
 
 private fun LazyListScope.trades(state: AppState) {
     state.trades.forEach { (market, load) ->
-        section(market.title, load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing }) {
+        section(state, market, load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing }) {
             TradeRow(state, it)
         }
-        if (load.valueOrNull?.truncated == true) item {
+        if (load.valueOrNull?.truncated == true && market !in state.collapsed) item {
             Note("거래가 많아 일부만 표시했습니다. 기간을 줄여서 조회하세요.")
         }
     }
 }
 
 private fun <S, T> LazyListScope.section(
-    title: String,
+    state: AppState,
+    market: Market,
     load: Load<S>,
     empty: String,
     rows: (S) -> List<T>,
     missing: (S) -> List<String>,
     row: @Composable (T) -> Unit,
 ) {
-    item { Text(title, Modifier.padding(start = 12.dp, top = 28.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium) }
+    val collapsed = market in state.collapsed
+    item { SectionTitle(market.title, load.valueOrNull?.let { rows(it).size }, collapsed) { state.toggle(market) } }
     when (load) {
-        Load.Loading -> item { Note("불러오는 중") }
+        Load.Loading -> if (!collapsed) item { Note("불러오는 중") }
+        // 접어 두어도 빠진 금액이 있다는 것은 알 수 있게 오류는 남긴다.
         is Load.Failed -> item { Note(load.message, MaterialTheme.colorScheme.error) }
         is Load.Ready -> {
             missing(load.value).forEach { item { Note(it, MaterialTheme.colorScheme.error) } }
+            if (collapsed) return
             val items = rows(load.value)
             if (items.isEmpty()) item { Note(empty) }
             itemsIndexed(items) { _, value -> row(value) }
             if (items.isNotEmpty()) item { HorizontalDivider() }
         }
     }
+}
+
+/** 누르면 그 시장의 목록을 접거나 펼치는 제목. */
+@Composable
+private fun SectionTitle(title: String, count: Int?, collapsed: Boolean, onToggle: () -> Unit) = Row(
+    Modifier.padding(top = 16.dp).fillMaxWidth().clip(Rounded)
+        .clickable(onClickLabel = if (collapsed) "펼치기" else "접기", role = Role.Button, onClick = onToggle)
+        .semantics { stateDescription = if (collapsed) "접힘" else "펼쳐짐" }
+        .padding(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    count?.let { Text("${it}건", color = Palette.muted, style = MaterialTheme.typography.bodySmall) }
+    Spacer(Modifier.weight(1f))
+    ChevronDown(if (collapsed) Modifier.rotate(-90f) else Modifier)
 }
 
 @Composable

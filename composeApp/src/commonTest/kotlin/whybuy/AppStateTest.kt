@@ -222,6 +222,9 @@ class AppStateTest {
         val state = accounts(MemoryCredentials(listOf(saved("1111"), saved("2222"), mock)), memos)
         state.start()
         advanceUntilIdle()
+        assertTrue(state.session!!.combined) // 합칠 계좌가 둘 이상이면 모든 계좌로 시작한다.
+        state.switchTo(state.accounts.first())
+        advanceUntilIdle()
         val one = state.domestic.valueOrNull!!
         val oneUs = state.overseas.valueOrNull!!
         val firstTrade = state.trades.getValue(Market.KR).valueOrNull!!.trades.first()
@@ -248,6 +251,30 @@ class AppStateTest {
         state.disconnect() // 합친 화면에서는 아무 계좌도 지우지 않는다.
         advanceUntilIdle()
         assertEquals(3, state.accounts.size)
+    }
+
+    @Test
+    fun returnsToCombinedAfterDisconnect() = runTest {
+        val state = accounts(MemoryCredentials(listOf(saved("1111"), saved("2222"), saved("3333"))))
+        state.start()
+        advanceUntilIdle()
+        state.switchTo(state.accounts.first())
+        state.disconnect()
+        advanceUntilIdle()
+        assertEquals(listOf("2222", "3333"), state.session?.members?.map { it.account })
+    }
+
+    @Test
+    fun keepsCollapsedMarketsAcrossAccounts() = runTest {
+        val state = accounts(MemoryCredentials(listOf(saved("1111"), saved("2222"))))
+        state.start()
+        advanceUntilIdle()
+        state.toggle(Market.US)
+        state.switchTo(state.accounts.first())
+        advanceUntilIdle()
+        assertEquals(setOf(Market.US), state.collapsed)
+        state.toggle(Market.US)
+        assertTrue(state.collapsed.isEmpty())
     }
 
     @Test

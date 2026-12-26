@@ -157,6 +157,9 @@ class DesktopTest {
         state.editMemo(state.target(trade), "실적 발표 뒤 조정받아 추가 매수")
         state.selected = state.target(holding)
         render("holdings", state)
+        render("holdings-collapsed", state, click = Offset(100f, 312f))
+        assertEquals(setOf(Market.KR), state.collapsed)
+        state.toggle(Market.KR)
         state.show(Tab.TRADES)
         render("trades", state)
     }
