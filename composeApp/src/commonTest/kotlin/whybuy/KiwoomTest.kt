@@ -120,6 +120,21 @@ class KiwoomTest {
     }
 
     @Test
+    fun requestsYearOfTradesWithinServerLimits() = runTest {
+        val source = source { _, _ -> respond("""{$OK}""") }
+        val from = LocalDate(2025, 12, 26)
+        val to = LocalDate(2026, 12, 26)
+        source.trades(Market.KR, from, to)
+        source.trades(Market.US, from, to)
+
+        val (domestic, overseas) = dataRequests.map { (it.body as TextContent).text }
+        for (body in listOf(domestic, overseas)) {
+            assertTrue(""""strt_dt":"20251227","end_dt":"20261226"""" in body)
+        }
+        assertTrue(""""krw_repl_skip_yn":"N"""" in overseas)
+    }
+
+    @Test
     fun renewsExpiredTokenOnce() = runTest {
         val number = source { _, request ->
             if (request.headers["authorization"] == "Bearer t1")
