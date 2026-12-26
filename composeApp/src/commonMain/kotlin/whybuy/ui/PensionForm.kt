@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import whybuy.AppState
 import whybuy.FoundProduct
 import whybuy.PensionAccount
@@ -46,7 +47,7 @@ fun PensionEditScreen(state: AppState, session: Session) =
         Column(Modifier.widthIn(max = 440.dp).padding(vertical = 56.dp, horizontal = 24.dp)) {
             Text("${session.shortName} 수정", style = ThesisType.title)
             Text(
-                "은행 앱에서 확인한 금액으로 고치세요. 기준일은 오늘로 바꿔 두었습니다.",
+                "은행 이름과 상품, 금액을 고칠 수 있습니다. 금액을 고치면 기준일이 오늘로 바뀝니다.",
                 Modifier.padding(top = 12.dp, bottom = 16.dp),
                 color = Palette.muted,
             )
@@ -84,6 +85,14 @@ internal fun fillProducts(drafts: List<ProductDraft>, found: List<FoundProduct>)
         if (index >= 0) filled[index] = draft else filled += draft
     }
     return filled
+}
+
+/** 기준일을 직접 적지 않았을 때 쓸 날짜. 이름만 고쳤으면 금액을 확인한 날이 그대로 남는다. */
+internal fun defaultAsOf(original: PensionAccount?, drafts: List<ProductDraft>, today: LocalDate): LocalDate {
+    if (original == null) return today
+    val saved = original.products.map { Triple(it.id, it.invested, it.value) }
+    val current = drafts.map { Triple(it.id, parseWon(it.invested), parseWon(it.value)) }
+    return if (current == saved) original.asOf else today
 }
 
 @Composable
@@ -129,7 +138,7 @@ private fun ScreenshotImport(reader: ScreenshotReader, onRead: (PensionScreensho
 @Composable
 fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCancel: () -> Unit) {
     var institution by remember { mutableStateOf(original?.pension?.institution.orEmpty()) }
-    var asOf by remember { mutableStateOf(state.currentDate.toString()) }
+    var typedAsOf by remember { mutableStateOf<String?>(null) }
     val products = remember {
         val saved = original?.pension?.products.orEmpty().map {
             ProductDraft(it.id, it.name, formatNumber(it.invested.toDouble()), formatNumber(it.value.toDouble()))
@@ -137,6 +146,7 @@ fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCanc
         mutableStateListOf<ProductDraft>().apply { addAll(saved.ifEmpty { listOf(ProductDraft()) }) }
     }
 
+    val asOf = typedAsOf ?: defaultAsOf(original?.pension, products, state.currentDate).toString()
     val date = parseDate(asOf)?.takeIf { it <= state.currentDate }
     val complete = products.mapNotNull { it.toProduct() }
     val account = if (institution.isBlank() || date == null || complete.size < products.size) null
@@ -148,7 +158,8 @@ fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCanc
                 val filled = fillProducts(products, read.products)
                 products.clear()
                 products.addAll(filled)
-                read.asOf?.takeIf { it <= state.currentDate }?.let { asOf = it.toString() }
+                // 금액이 그대로여도 새로 확인한 것이다.
+                typedAsOf = (read.asOf?.takeIf { it <= state.currentDate } ?: state.currentDate).toString()
                 val untouched = filled.size - read.products.size
                 buildString {
                     append("상품 ${read.products.size}개를 채웠습니다. 잘못 읽을 수 있으니 저장하기 전에 금액을 확인하세요.")
@@ -159,7 +170,7 @@ fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCanc
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field("은행·증권사", institution, { institution = it }, Modifier.weight(1f), placeholder = "우리은행")
-            Field("기준일", asOf, { asOf = it }, Modifier.weight(1f), placeholder = "2026-01-31")
+            Field("기준일", asOf, { typedAsOf = it }, Modifier.weight(1f), placeholder = "2026-01-31")
         }
         if (date == null) Text(
             "기준일은 오늘이나 그 전 날짜를 2026-01-31처럼 적으세요.",

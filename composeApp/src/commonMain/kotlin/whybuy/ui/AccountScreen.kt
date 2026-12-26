@@ -109,7 +109,7 @@ private fun Header(state: AppState, lock: AppLock?) {
         if (lock?.available == true) LockMenu(lock)
         if (session.sample) PrimaryButton("계좌 연결하기", state::disconnect)
         else if (session.pension != null) {
-            TextLink("금액 수정", state::startEditing)
+            TextLink("이름·금액 수정", state::startEditing)
             DeletePension(state, session)
         } else if (!session.combined) TextLink("연결 해제", state::disconnect)
     }
