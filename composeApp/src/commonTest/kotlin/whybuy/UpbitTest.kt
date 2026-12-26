@@ -170,8 +170,9 @@ class UpbitTest {
         advanceUntilIdle()
         assertNull(state.domestic)
         assertEquals(setOf(Market.CRYPTO), state.trades.keys)
-        val trade = state.trades.getValue(Market.CRYPTO).valueOrNull!!.trades.first()
-        assertNull(state.journalLink(state.target(trade)))
+        val trade = state.trades.getValue(Market.CRYPTO).valueOrNull!!.trades.first { it.side == TradeSide.BUY }
+        assertTrue("market=CRYPTO&" in state.journalLink(state.target(trade)).orEmpty())
+        assertNull(state.journalLink(state.target(trade.copy(currency = "BTC"))))
         val memoKey = state.target(trade).key
 
         // 키를 새로 발급받아도 같은 계좌로 보고 거래 메모를 잇는다.

@@ -15,15 +15,16 @@ fun journalLink(webUrl: String, trade: Trade, reason: String): String {
         "symbol" to trade.symbol,
         "stockName" to trade.name,
         "tradedOn" to formatDate(trade.date).replace('.', '-'),
-        "price" to plainNumber(trade.price, 4),
-        "quantity" to plainNumber(trade.quantity, 6),
+        // 1원보다 싼 코인은 웹이 받는 8자리까지 보낸다.
+        "price" to plainNumber(formatNumber(trade.price, if (trade.price < 1) 8 else 4)),
+        "quantity" to plainNumber(formatQuantity(trade.quantity)),
         // 모르는 수수료를 0으로 채우면 사실처럼 보인다.
-        "fee" to trade.cost?.let { plainNumber(it, 4) }.orEmpty(),
+        "fee" to trade.cost?.let { plainNumber(formatNumber(it, 4)) }.orEmpty(),
         "thesis" to reason.trim(),
     )
     return "$webUrl/import#" + fields.filter { it.second.isNotEmpty() }
         .joinToString("&") { (name, value) -> "$name=${value.encodeURLParameter()}" }
 }
 
-private fun plainNumber(value: Double, decimals: Int) =
-    formatNumber(value, decimals).replace(",", "").trimEnd('0').trimEnd('.')
+private fun plainNumber(formatted: String) = formatted.replace(",", "")
+    .let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }
