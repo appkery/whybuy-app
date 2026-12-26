@@ -45,7 +45,7 @@ fun main() {
         }
         LaunchedEffect(Unit) { state.start() }
         Window(
-            title = "WhyBuy",
+            title = "왜샀지",
             state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
             onCloseRequest = {
                 state.flushMemos()

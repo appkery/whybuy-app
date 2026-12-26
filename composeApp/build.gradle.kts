@@ -42,12 +42,17 @@ compose.desktop {
         jvmArgs("-XX:+DisableAttachMechanism")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
+            // 파일 이름은 영어로 둔다. 실행 파일 이름이 한글이면 codesign이 실패한다.
             packageName = "WhyBuy"
             packageVersion = "1.0.0"
             // jdk.crypto.ec가 빠지면 묶은 앱에서만 HTTPS 연결이 실패할 수 있다.
             modules("java.net.http", "jdk.crypto.ec")
             macOS {
                 bundleID = "app.whybuy.desktop"
+                dockName = "왜샀지"
+                infoPlist {
+                    extraKeysRawXml = "<key>CFBundleDisplayName</key><string>왜샀지</string>"
+                }
                 // 배포할 때 scripts/release-mac.sh가 이 속성으로 인증서를 넘긴다.
                 // 서명이 있어야 업데이트한 앱도 같은 앱으로 인정되어 키체인을 묻지 않고 읽는다.
                 providers.gradleProperty("whybuy.signIdentity").orNull?.let {
