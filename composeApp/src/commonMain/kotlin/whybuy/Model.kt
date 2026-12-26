@@ -33,6 +33,30 @@ data class Holding(
 ) {
     val stockKey get() = stockKey(market, symbol)
     val rowKey get() = "$stockKey:$lot"
+    /** 입금받은 코인은 산 가격을 알 수 없다. */
+    val unknownCost get() = market == Market.CRYPTO && averagePrice <= 0
+}
+
+/** 보유 종목을 정렬하는 열. */
+enum class HoldingColumn(private val label: String) {
+    NAME("종목"), QUANTITY("수량"), VALUE("평가금액"), RATE("수익률");
+
+    /** 퇴직연금은 수량 대신 매입금액을 보여준다. */
+    fun label(market: Market) = if (this == QUANTITY && market == Market.PENSION) "매입금액" else label
+}
+
+data class HoldingSort(val column: HoldingColumn, val descending: Boolean) {
+    fun apply(holdings: List<Holding>): List<Holding> {
+        fun <T : Comparable<T>> List<Holding>.by(key: (Holding) -> T) =
+            if (descending) sortedByDescending(key) else sortedBy(key)
+        return when (column) {
+            HoldingColumn.NAME -> holdings.by { it.name }
+            HoldingColumn.QUANTITY -> holdings.by { if (it.market == Market.PENSION) it.averagePrice * it.quantity else it.quantity }
+            HoldingColumn.VALUE -> holdings.by { it.value }
+            // 수익률을 모르는 종목은 어느 방향으로 정렬해도 맨 아래에 둔다.
+            HoldingColumn.RATE -> holdings.partition { !it.unknownCost }.let { (known, unknown) -> known.by { it.profitRate } + unknown }
+        }
+    }
 }
 
 data class DomesticAccount(

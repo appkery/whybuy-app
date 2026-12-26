@@ -278,7 +278,10 @@ private fun LazyListScope.holdings(state: AppState) {
         market: Market, load: Load<T>?, rows: (T) -> List<Holding>, missing: (T) -> List<String>, note: (T) -> String? = { null },
     ) {
         if (load == null) return
-        section(state, market, load, "보유한 ${market.title}이 없습니다.", rows, missing, note) { HoldingRow(state, it) }
+        section(
+            state, market, load, "보유한 ${market.title}이 없습니다.", { state.sort?.apply(rows(it)) ?: rows(it) }, missing, note,
+            { HoldingHeader(state, market) },
+        ) { HoldingRow(state, it) }
     }
     market(Market.KR, state.domestic, { it.holdings }, { it.missing })
     market(Market.US, state.overseas, { it.holdings }, { it.missing })
@@ -305,6 +308,7 @@ private fun <S, T> LazyListScope.section(
     rows: (S) -> List<T>,
     missing: (S) -> List<String>,
     note: (S) -> String?,
+    header: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
     val nothing = when (load) {
@@ -328,6 +332,7 @@ private fun <S, T> LazyListScope.section(
             missing(load.value).forEach { item { Note(it, MaterialTheme.colorScheme.error) } }
             val items = rows(load.value)
             if (items.isEmpty()) item { Note(empty) }
+            else header?.let { item { it() } }
             itemsIndexed(items) { _, value -> row(value) }
             if (items.isNotEmpty()) item { HorizontalDivider() }
             note(load.value)?.let { item { Note(it) } }
@@ -357,6 +362,31 @@ private fun Note(text: String, color: Color = Palette.muted) = Column {
     Text(text, Modifier.padding(horizontal = 12.dp, vertical = 20.dp), color = color)
 }
 
+/** 열 제목. 누르면 그 열로 정렬한다. 칸 너비는 [HoldingRow]와 같다. */
+@Composable
+private fun HoldingHeader(state: AppState, market: Market) = Column {
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        HoldingColumn.entries.forEach { column ->
+            val name = column == HoldingColumn.NAME
+            val sort = state.sort?.takeIf { it.column == column }
+            Box(Modifier.weight(if (name) 1.2f else 1f), contentAlignment = if (name) Alignment.CenterStart else Alignment.CenterEnd) {
+                Text(
+                    column.label(market) + when (sort?.descending) { true -> " ↓"; false -> " ↑"; null -> "" },
+                    Modifier.clip(Rounded).clickable(onClickLabel = "정렬", role = Role.Button) { state.sortBy(column) }
+                        .semantics {
+                            stateDescription = when (sort?.descending) { true -> "내림차순"; false -> "오름차순"; null -> "정렬 안 함" }
+                        }
+                        .padding(vertical = 8.dp),
+                    color = if (sort != null) Palette.ink else Palette.muted,
+                    fontWeight = if (sort != null) FontWeight.SemiBold else FontWeight.Normal,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun HoldingRow(state: AppState, holding: Holding) {
     val target = state.target(holding)
@@ -373,14 +403,12 @@ private fun HoldingRow(state: AppState, holding: Holding) {
             Cell(1f, formatSignedMoney(holding.profit, currency), formatRate(holding.profitRate), Palette.change(holding.profit))
             return@ReasonRow
         }
-        // 입금받은 코인은 산 가격을 알 수 없다.
-        val unknownCost = holding.market == Market.CRYPTO && holding.averagePrice <= 0
         Cell(
             1f, formatQuantity(holding.quantity) + holding.market.unit,
-            if (unknownCost) "평균 —" else "평균 ${formatPrice(holding.averagePrice, holding.market)}",
+            if (holding.unknownCost) "평균 —" else "평균 ${formatPrice(holding.averagePrice, holding.market)}",
         )
         Cell(1f, formatMoney(holding.value, currency), "현재 ${formatPrice(holding.currentPrice, holding.market)}")
-        if (unknownCost) Cell(1f, "—", "산 가격 모름")
+        if (holding.unknownCost) Cell(1f, "—", "산 가격 모름")
         else Cell(
             1f, formatSignedMoney(holding.profit, currency), formatRate(holding.profitRate),
             Palette.change(holding.profit),
