@@ -21,6 +21,8 @@ data class Holding(
     val valueKrw: Double,
     /** 신용구분·대출일이 다르면 같은 종목도 별도 행으로 내려온다. */
     val lot: String = "",
+    /** 여러 계좌를 합쳐 볼 때 이 종목을 가진 계좌. */
+    val accounts: List<Session> = emptyList(),
 ) {
     val stockKey get() = stockKey(market, symbol)
     val rowKey get() = "$stockKey:$lot"
@@ -34,6 +36,8 @@ data class DomesticAccount(
     val value: Double,
     val profit: Double,
     val holdings: List<Holding>,
+    /** 여러 계좌를 합쳐 볼 때 불러오지 못해 빠진 계좌와 그 이유. */
+    val missing: List<String> = emptyList(),
 )
 
 data class ForeignCash(val currency: String, val amount: Double)
@@ -45,6 +49,7 @@ data class OverseasAccount(
     val valueKrw: Double,
     val profitKrw: Double,
     val holdings: List<Holding>,
+    val missing: List<String> = emptyList(),
 )
 
 enum class TradeSide(val label: String) { BUY("매수"), SELL("매도"), OTHER("기타") }
@@ -62,13 +67,19 @@ data class Trade(
     val amount: Double,
     /** 수수료와 세금. 거래별로 알려주지 않는 증권사는 null이다. */
     val cost: Double?,
+    /** 여러 계좌를 합쳐 볼 때 이 거래를 한 계좌. */
+    val account: Session? = null,
 ) {
     val stockKey get() = stockKey(market, symbol)
     val key get() = "$market:$date:$number"
 }
 
 /** [truncated]가 true면 페이지 상한에 걸려 일부만 가져온 것이다. */
-data class TradePage(val trades: List<Trade>, val truncated: Boolean)
+data class TradePage(
+    val trades: List<Trade>,
+    val truncated: Boolean,
+    val missing: List<String> = emptyList(),
+)
 
 @Serializable
 data class Memo(

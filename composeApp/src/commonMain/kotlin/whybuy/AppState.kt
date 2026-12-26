@@ -36,15 +36,24 @@ enum class Period(val label: String, val length: DatePeriod) {
 
 enum class Tab(val label: String) { HOLDINGS("보유 종목"), TRADES("거래 내역") }
 
-/** 연결한 계좌 하나. [credentials]가 없으면 샘플이다. */
+/** 연결한 계좌 하나. [members]가 있으면 그 계좌들을 합친 것이고, 둘 다 없으면 샘플이다. */
 data class Session(
     val label: String,
     val account: String,
     val source: AccountSource,
     val credentials: Credentials?,
+    val members: List<Session> = emptyList(),
 ) {
-    val sample get() = credentials == null
+    val combined get() = members.isNotEmpty()
+    val sample get() = credentials == null && !combined
     val broker get() = credentials?.broker
+    val maskedNumber: String
+        get() {
+            // 한국투자증권은 앞 8자리가 같고 끝 2자리(상품 코드)만 다른 계좌를 함께 쓸 수 있다.
+            val product = if (broker == Broker.KIS) "-" + account.takeLast(2) else ""
+            return maskAccount(account) + product
+        }
+    val shortName get() = "${broker?.label.orEmpty()} $maskedNumber"
     fun sameAccount(other: Session) = broker == other.broker && label == other.label && account == other.account
 }
 
@@ -69,6 +78,8 @@ class AppState(
     private val webUrl: String = WEB_URL,
 ) {
     var accounts by mutableStateOf<List<Session>>(emptyList()); private set
+    /** 합쳐 볼 수 있는 계좌. 모의투자의 가상 금액은 실제 자산과 더하지 않는다. */
+    val combinable get() = accounts.filter { it.credentials?.server == Server.REAL }
     /** 지금 보고 있는 계좌. */
     var session by mutableStateOf<Session?>(null); private set
     /** 계좌를 보다가 추가 화면을 연 상태. */
@@ -144,11 +155,19 @@ class AppState(
         if (session?.sameAccount(account) != true) open(account)
     }
 
+    /** 실전투자 계좌를 모두 합쳐서 연다. */
+    fun showCombined() {
+        val members = combinable
+        if (members.size < 2 || session?.members == members) return
+        open(Session("모든 계좌", "", CombinedAccountSource(members), credentials = null, members = members))
+    }
+
     fun openSample() = open(Session("샘플", "0000000000", SampleAccountSource(today()), credentials = null))
 
     /** 보고 있는 계좌의 키를 지우고 남은 계좌를 연다. 메모는 그대로 둔다. */
     fun disconnect() {
         val target = session ?: return
+        if (target.combined) return
         flushMemos()
         if (target.sample) return close()
         connectError = null
@@ -156,7 +175,13 @@ class AppState(
             attempt { updateAccounts { current -> current.filterNot { it.sameAccount(target) } } }
                 .onSuccess {
                     // 지우는 동안 다른 계좌로 옮겨 갔으면 그 화면을 유지한다.
-                    if (session?.sameAccount(target) == true) accounts.firstOrNull()?.let(::open) ?: close()
+                    val current = session ?: return@onSuccess
+                    when {
+                        current.sameAccount(target) -> accounts.firstOrNull()?.let(::open) ?: close()
+                        // 합쳐 보던 계좌가 빠졌으면 남은 계좌로 다시 합친다.
+                        current.members.any { it.sameAccount(target) } ->
+                            if (combinable.size >= 2) showCombined() else accounts.firstOrNull()?.let(::open) ?: close()
+                    }
                 }
                 .onFailure { connectError = it.message }
         }
@@ -268,7 +293,7 @@ class AppState(
 
     fun target(trade: Trade) = MemoTarget(
         // 거래번호는 계좌마다 다시 시작하므로 계좌를 구분하는 값을 함께 넣는다.
-        key = "trade:${session?.accountTag}:${trade.key}",
+        key = "trade:${(trade.account ?: session)?.accountTag}:${trade.key}",
         stockKey = trade.stockKey,
         title = trade.name,
         subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}주",
@@ -287,7 +312,7 @@ class AppState(
     /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시가 없어 실전투자 거래만 보낸다. */
     fun journalLink(target: MemoTarget): String? {
         val trade = target.trade ?: return null
-        if (session?.credentials?.server != Server.REAL || trade.side != TradeSide.BUY) return null
+        if ((trade.account ?: session)?.credentials?.server != Server.REAL || trade.side != TradeSide.BUY) return null
         if (trade.price <= 0 || trade.quantity <= 0) return null
         return journalLink(webUrl, trade, memoText(target.key).ifBlank { memoText(target.stockKey) })
     }

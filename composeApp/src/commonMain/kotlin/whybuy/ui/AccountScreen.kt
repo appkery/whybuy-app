@@ -104,7 +104,7 @@ private fun Header(state: AppState, lock: AppLock?) {
         TextLink(if (state.refreshing) "불러오는 중" else "새로고침", state::refresh, enabled = !state.refreshing)
         if (lock?.available == true) LockMenu(lock)
         if (session.sample) PrimaryButton("계좌 연결하기", state::disconnect)
-        else TextLink("연결 해제", state::disconnect)
+        else if (!session.combined) TextLink("연결 해제", state::disconnect)
     }
 }
 
@@ -119,7 +119,11 @@ private fun AccountMenu(state: AppState, current: Session) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("${brokerName(current)} · ${accountNumber(current)}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                if (current.combined) "${current.label} · ${combinedCaption(current.members)}"
+                else "${brokerName(current)} · ${current.maskedNumber}",
+                style = MaterialTheme.typography.bodySmall,
+            )
             ChevronDown()
         }
         DropdownMenu(
@@ -128,24 +132,18 @@ private fun AccountMenu(state: AppState, current: Session) {
             shape = Rounded,
             border = BorderStroke(1.dp, Palette.line),
         ) {
+            if (state.combinable.size >= 2) {
+                AccountItem("모든 계좌", combinedCaption(state.combinable), current.combined) {
+                    open = false
+                    state.showCombined()
+                }
+                HorizontalDivider()
+            }
             state.accounts.forEach { account ->
-                DropdownMenuItem(
-                    text = {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(brokerName(account))
-                            Text(
-                                accountNumber(account),
-                                color = Palette.muted,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    },
-                    trailingIcon = { if (account.sameAccount(current)) Text("✓") },
-                    onClick = {
-                        open = false
-                        state.switchTo(account)
-                    },
-                )
+                AccountItem(brokerName(account), account.maskedNumber, account.sameAccount(current)) {
+                    open = false
+                    state.switchTo(account)
+                }
             }
             HorizontalDivider()
             DropdownMenuItem(
@@ -159,13 +157,21 @@ private fun AccountMenu(state: AppState, current: Session) {
     }
 }
 
-private fun brokerName(session: Session) = "${session.broker?.label.orEmpty()} ${session.label}"
+@Composable
+private fun AccountItem(name: String, caption: String, selected: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    text = {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            Text(name)
+            Text(caption, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        }
+    },
+    trailingIcon = { if (selected) Text("✓") },
+    onClick = onClick,
+)
 
-private fun accountNumber(session: Session): String {
-    // 한국투자증권은 앞 8자리가 같고 끝 2자리(상품 코드)만 다른 계좌를 함께 쓸 수 있다.
-    val product = if (session.broker == Broker.KIS) "-" + session.account.takeLast(2) else ""
-    return maskAccount(session.account) + product
-}
+private fun combinedCaption(members: List<Session>) = "실전투자 ${members.size}개"
+
+private fun brokerName(session: Session) = "${session.broker?.label.orEmpty()} ${session.label}"
 
 @Composable
 private fun Summary(state: AppState) {
@@ -179,7 +185,12 @@ private fun Summary(state: AppState) {
             us != null -> "미국 주식 평가금액"
             else -> "주식 평가금액"
         }
-        Text(label, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        val partial = kr?.missing.orEmpty().isNotEmpty() || us?.missing.orEmpty().isNotEmpty()
+        Text(
+            if (partial) "$label · 불러오지 못한 계좌 제외" else label,
+            color = if (partial) MaterialTheme.colorScheme.error else Palette.muted,
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (kr == null && us == null) {
             Text(if (state.refreshing) "불러오는 중" else "—", style = MaterialTheme.typography.headlineLarge)
             return@Column
@@ -215,14 +226,16 @@ private fun Figure(label: String, value: String) = Column {
 }
 
 private fun LazyListScope.holdings(state: AppState) {
-    section("국내 주식", state.domestic, "보유한 국내 주식이 없습니다.", { it.holdings }) { HoldingRow(state, it) }
-    section("미국 주식", state.overseas, "보유한 미국 주식이 없습니다.", { it.holdings }) { HoldingRow(state, it) }
+    section("국내 주식", state.domestic, "보유한 국내 주식이 없습니다.", { it.holdings }, { it.missing }) { HoldingRow(state, it) }
+    section("미국 주식", state.overseas, "보유한 미국 주식이 없습니다.", { it.holdings }, { it.missing }) { HoldingRow(state, it) }
 }
 
 private fun LazyListScope.trades(state: AppState) {
     Market.entries.forEach { market ->
         val load = state.trades[market] ?: Load.Loading
-        section("${market.label} 주식", load, "이 기간에 거래한 내역이 없습니다.", { it.trades }) { TradeRow(state, it) }
+        section("${market.label} 주식", load, "이 기간에 거래한 내역이 없습니다.", { it.trades }, { it.missing }) {
+            TradeRow(state, it)
+        }
         if (load.valueOrNull?.truncated == true) item {
             Note("거래가 많아 일부만 표시했습니다. 기간을 줄여서 조회하세요.")
         }
@@ -234,6 +247,7 @@ private fun <S, T> LazyListScope.section(
     load: Load<S>,
     empty: String,
     rows: (S) -> List<T>,
+    missing: (S) -> List<String>,
     row: @Composable (T) -> Unit,
 ) {
     item { Text(title, Modifier.padding(start = 12.dp, top = 28.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium) }
@@ -241,6 +255,7 @@ private fun <S, T> LazyListScope.section(
         Load.Loading -> item { Note("불러오는 중") }
         is Load.Failed -> item { Note(load.message, MaterialTheme.colorScheme.error) }
         is Load.Ready -> {
+            missing(load.value).forEach { item { Note(it, MaterialTheme.colorScheme.error) } }
             val items = rows(load.value)
             if (items.isEmpty()) item { Note(empty) }
             itemsIndexed(items) { _, value -> row(value) }
@@ -259,7 +274,12 @@ private fun Note(text: String, color: Color = Palette.muted) = Column {
 private fun HoldingRow(state: AppState, holding: Holding) {
     val target = state.target(holding)
     val currency = holding.market.currency
-    ReasonRow(state, target, holding.name, holding.symbol) {
+    val owner = when (holding.accounts.size) {
+        0 -> ""
+        1 -> " · ${holding.accounts.single().shortName}"
+        else -> " · 계좌 ${holding.accounts.size}개"
+    }
+    ReasonRow(state, target, holding.name, holding.symbol + owner) {
         Cell(1f, "${formatQuantity(holding.quantity)}주", "평균 ${formatMoney(holding.averagePrice, currency)}")
         Cell(1f, formatMoney(holding.value, currency), "현재 ${formatMoney(holding.currentPrice, currency)}")
         Cell(
@@ -272,7 +292,8 @@ private fun HoldingRow(state: AppState, holding: Holding) {
 @Composable
 private fun TradeRow(state: AppState, trade: Trade) {
     val currency = trade.market.currency
-    ReasonRow(state, state.target(trade), trade.name, formatDate(trade.date)) {
+    val owner = trade.account?.let { " · ${it.shortName}" }.orEmpty()
+    ReasonRow(state, state.target(trade), trade.name, formatDate(trade.date) + owner) {
         Cell(
             0.7f,
             if (trade.side == TradeSide.OTHER) trade.description else trade.side.label,
@@ -304,7 +325,7 @@ private fun ReasonRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1.2f)) {
                 Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(caption, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                Text(caption, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
             cells()
         }

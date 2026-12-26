@@ -1,7 +1,9 @@
 package whybuy.kiwoom
 
 import kotlin.math.abs
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.serialization.json.JsonObject
 import whybuy.AccountSource
 import whybuy.DomesticAccount
@@ -80,7 +82,9 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
     }
 
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
-        val range = mapOf("strt_dt" to from.compact(), "end_dt" to to.compact(), "tp" to "3")
+        // 시작일과 종료일을 모두 세어 1년을 넘으면 거절하므로, 작년 같은 날은 빼고 365일만 조회한다.
+        val start = maxOf(from, to.minus(DatePeriod(days = 364)))
+        val range = mapOf("strt_dt" to start.compact(), "end_dt" to to.compact(), "tp" to "3")
         val pages = when (market) {
             Market.KR -> client.fetch(
                 ReadApi.DOMESTIC_TRANSACTIONS,
@@ -91,7 +95,8 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
             )
             Market.US -> client.fetch(
                 ReadApi.US_TRANSACTIONS,
-                range + mapOf("stex_tp" to "", "stk_cd" to "", "krw_repl_skip_yn" to ""),
+                // 명세에는 krw_repl_skip_yn이 선택값이지만 비워 보내면 1511 오류가 난다. N은 제외하지 않음.
+                range + mapOf("stex_tp" to "", "stk_cd" to "", "krw_repl_skip_yn" to "N"),
             )
         }
         val trades = when (market) {

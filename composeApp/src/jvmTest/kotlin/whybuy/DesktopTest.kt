@@ -168,11 +168,15 @@ class DesktopTest {
             override fun save(memos: List<Memo>) = Unit
         }
         val today = LocalDate(2026, 12, 26)
+        val sample = SampleAccountSource(today)
+        var failing = false
         val state = AppState(
             CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), memos,
             { key ->
-                object : AccountSource by SampleAccountSource(today) {
+                object : AccountSource by sample {
                     override suspend fun accountNumber() = key.appKey
+                    override suspend fun domestic() =
+                        if (failing && key.broker == Broker.KIS) error("서버에 연결하지 못했습니다.") else sample.domestic()
                 }
             },
             { today },
@@ -188,6 +192,17 @@ class DesktopTest {
         val opened = mutableListOf<String>()
         render("write-on-web", state, click = Offset(1010f, 462f), openUri = opened::add)
         assertEquals(listOf(state.journalLink(state.target(trade))), opened.toList<String?>())
+        state.showCombined()
+        state.show(Tab.HOLDINGS)
+        render("combined-holdings", state)
+        render("combined-menu", state, click = Offset(200f, 28f))
+        state.show(Tab.TRADES)
+        render("combined-trades", state)
+        failing = true
+        state.refresh()
+        state.show(Tab.HOLDINGS)
+        render("combined-partial", state)
+        failing = false
         state.startAdding()
         render("add-account", state)
         render("add-kis-account", state, click = Offset(535f, 276f))

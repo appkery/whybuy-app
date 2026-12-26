@@ -216,6 +216,85 @@ class AppStateTest {
     }
 
     @Test
+    fun combinesRealAccounts() = runTest {
+        val mock = SavedAccount(key("3333").copy(server = Server.MOCK), "3333")
+        val memos = MemoryMemos()
+        val state = accounts(MemoryCredentials(listOf(saved("1111"), saved("2222"), mock)), memos)
+        state.start()
+        advanceUntilIdle()
+        val one = state.domestic.valueOrNull!!
+        val oneUs = state.overseas.valueOrNull!!
+        val firstTrade = state.trades.getValue(Market.KR).valueOrNull!!.trades.first()
+        state.editMemo(state.target(firstTrade), "첫 계좌의 이유")
+
+        state.showCombined()
+        advanceUntilIdle()
+        val both = state.domestic.valueOrNull!!
+        assertEquals(one.value * 2, both.value)
+        assertEquals(oneUs.cash.single().amount * 2, state.overseas.valueOrNull!!.cash.single().amount)
+        assertEquals(one.holdings.size, both.holdings.size)
+        val before = one.holdings.first { it.symbol == "005930" }
+        val merged = both.holdings.first { it.symbol == "005930" }
+        assertEquals(before.quantity * 2, merged.quantity)
+        assertEquals(before.averagePrice, merged.averagePrice, 0.001)
+        assertEquals(before.profitRate, merged.profitRate, 0.001)
+        assertEquals(listOf("1111", "2222"), merged.accounts.map { it.account })
+
+        // 합쳐 봐도 거래 메모는 원래 계좌에 붙어 있어야 한다.
+        val same = state.trades.getValue(Market.KR).valueOrNull!!.trades.filter { it.key == firstTrade.key }
+        assertEquals(listOf("첫 계좌의 이유", ""), same.map { state.memoText(state.target(it).key) })
+        assertTrue(state.journalLink(state.target(same.first())) != null)
+
+        state.disconnect() // 합친 화면에서는 아무 계좌도 지우지 않는다.
+        advanceUntilIdle()
+        assertEquals(3, state.accounts.size)
+    }
+
+    @Test
+    fun weighsAveragePriceByQuantity() = runTest {
+        fun member(number: String, quantity: Double, average: Double) = Session(
+            "실전투자", number,
+            object : AccountSource by sample {
+                override suspend fun domestic() = sample.domestic().copy(
+                    holdings = listOf(
+                        Holding(
+                            Market.KR, "005930", "삼성전자", quantity, average, 200.0,
+                            200 * quantity, (200 - average) * quantity, 0.0, 200 * quantity,
+                        ),
+                    ),
+                )
+            },
+            key(number),
+        )
+        val source = CombinedAccountSource(listOf(member("1", 1.0, 100.0), member("2", 3.0, 180.0)))
+        val merged = source.domestic().holdings.single()
+        assertEquals(160.0, merged.averagePrice)
+        assertEquals(25.0, merged.profitRate)
+    }
+
+    @Test
+    fun combinedViewReportsFailedAccount() = runTest {
+        var failing = setOf("2222")
+        val state = AppState(this, MemoryCredentials(listOf(saved("1111"), saved("2222"))), MemoryMemos(), { key ->
+            object : AccountSource by sample {
+                override suspend fun domestic() =
+                    if (key.appKey in failing) error("점검 중") else sample.domestic()
+            }
+        }, { today })
+        state.start()
+        advanceUntilIdle()
+        state.showCombined()
+        advanceUntilIdle()
+        assertEquals(sample.domestic().value, state.domestic.valueOrNull?.value)
+        assertEquals(listOf("키움증권 2222: 점검 중"), state.domestic.valueOrNull?.missing)
+
+        failing = setOf("1111", "2222")
+        state.refresh()
+        advanceUntilIdle()
+        assertIs<Load.Failed>(state.domestic)
+    }
+
+    @Test
     fun formatsNumbers() {
         assertEquals("-1,234,567원", formatMoney(-1_234_567.0, "KRW"))
         assertEquals("+$1,082.60", formatSignedMoney(1082.6, "USD"))
