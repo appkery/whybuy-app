@@ -25,7 +25,7 @@ sealed interface Load<out T> {
     data class Failed(val message: String) : Load<Nothing>
 }
 
-val <T> Load<T>.valueOrNull: T? get() = (this as? Load.Ready)?.value
+val <T> Load<T>?.valueOrNull: T? get() = (this as? Load.Ready)?.value
 
 enum class Period(val label: String, val length: DatePeriod) {
     WEEK("1주", DatePeriod(days = 7)),
@@ -36,24 +36,27 @@ enum class Period(val label: String, val length: DatePeriod) {
 
 enum class Tab(val label: String) { HOLDINGS("보유 종목"), TRADES("거래 내역") }
 
-/** 연결한 계좌 하나. [members]가 있으면 그 계좌들을 합친 것이고, 둘 다 없으면 샘플이다. */
+/** 연결한 계좌 하나. [pension]이 있으면 직접 적은 IRP, [members]가 있으면 그 계좌들을 합친 것이고, 모두 없으면 샘플이다. */
 data class Session(
     val label: String,
     val account: String,
     val source: AccountSource,
     val credentials: Credentials?,
     val members: List<Session> = emptyList(),
+    val pension: PensionAccount? = null,
 ) {
     val combined get() = members.isNotEmpty()
-    val sample get() = credentials == null && !combined
+    val sample get() = credentials == null && pension == null && !combined
     val broker get() = credentials?.broker
+    val markets get() = source.markets
     val maskedNumber: String
         get() {
+            if (broker == Broker.UPBIT || pension != null) return ""
             // 한국투자증권은 앞 8자리가 같고 끝 2자리(상품 코드)만 다른 계좌를 함께 쓸 수 있다.
             val product = if (broker == Broker.KIS) "-" + account.takeLast(2) else ""
             return maskAccount(account) + product
         }
-    val shortName get() = "${broker?.label.orEmpty()} $maskedNumber"
+    val shortName get() = pension?.let { "${it.institution} IRP" } ?: "${broker?.label.orEmpty()} $maskedNumber".trim()
     fun sameAccount(other: Session) = broker == other.broker && label == other.label && account == other.account
 }
 
@@ -76,20 +79,30 @@ class AppState(
         Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul")).date
     },
     private val webUrl: String = WEB_URL,
+    private val pensionStore: PensionStore = SessionPensionStore(),
 ) {
-    var accounts by mutableStateOf<List<Session>>(emptyList()); private set
+    /** 키로 연결한 계좌. */
+    private var connected by mutableStateOf<List<Session>>(emptyList())
+    /** 직접 적은 IRP. */
+    private var pensions by mutableStateOf<List<Session>>(emptyList())
+    val accounts get() = connected + pensions
     /** 합쳐 볼 수 있는 계좌. 모의투자의 가상 금액은 실제 자산과 더하지 않는다. */
-    val combinable get() = accounts.filter { it.credentials?.server == Server.REAL }
+    val combinable get() = accounts.filter { it.credentials?.server == Server.REAL || it.pension != null }
     /** 지금 보고 있는 계좌. */
     var session by mutableStateOf<Session?>(null); private set
     /** 계좌를 보다가 추가 화면을 연 상태. */
     var adding by mutableStateOf(false); private set
+    /** 금액을 고치고 있는 IRP. */
+    var editing by mutableStateOf<Session?>(null); private set
     var starting by mutableStateOf(true); private set
     var connecting by mutableStateOf(false); private set
     var connectError by mutableStateOf<String?>(null); private set
 
-    var domestic by mutableStateOf<Load<DomesticAccount>>(Load.Loading); private set
-    var overseas by mutableStateOf<Load<OverseasAccount>>(Load.Loading); private set
+    // 보고 있는 계좌가 거래하지 않는 시장은 null이다.
+    var domestic by mutableStateOf<Load<DomesticAccount>?>(null); private set
+    var overseas by mutableStateOf<Load<OverseasAccount>?>(null); private set
+    var crypto by mutableStateOf<Load<CryptoAccount>?>(null); private set
+    var pension by mutableStateOf<Load<PensionBalance>?>(null); private set
     var trades by mutableStateOf<Map<Market, Load<TradePage>>>(emptyMap()); private set
     var period by mutableStateOf(Period.MONTH); private set
     var tab by mutableStateOf(Tab.HOLDINGS); private set
@@ -100,7 +113,8 @@ class AppState(
 
     val persistentKeys get() = credentialStore.persistent
     val refreshing
-        get() = domestic is Load.Loading || overseas is Load.Loading || trades.values.any { it is Load.Loading }
+        get() = domestic is Load.Loading || overseas is Load.Loading || crypto is Load.Loading ||
+            pension is Load.Loading || trades.values.any { it is Load.Loading }
 
     private val accountsLock = Mutex()
     private var accountsLoaded = false
@@ -108,10 +122,12 @@ class AppState(
     private var tradesJob: Job? = null
     private var memoJob: Job? = null
     private var memoWritable = true
+    private var pensionsLoaded = false
 
     fun start() {
         scope.launch {
             attempt { accountsLock.withLock { loadAccounts() } }.onFailure { connectError = it.message }
+            attempt { loadPensions() }.onFailure { connectError = it.message }
             accounts.firstOrNull()?.let(::open)
             starting = false
         }
@@ -140,6 +156,64 @@ class AppState(
         }
     }
 
+    val currentDate get() = today()
+
+    /** 직접 적은 IRP를 저장하고 연다. [replacing]이 있으면 그 IRP를 고친 것이다. */
+    fun savePension(account: PensionAccount, replacing: Session? = null) {
+        connectError = null
+        scope.launch {
+            attempt {
+                val added = pensionSession(account)
+                updatePensions { current ->
+                    val others = current.filterNot { replacing != null && it.sameAccount(replacing) }
+                    if (others.any { it.sameAccount(added) }) error("${account.institution} IRP는 이미 있습니다. 계좌 목록에서 골라 고치세요.")
+                    if (others.size == current.size) current + added
+                    else current.map { if (it.sameAccount(replacing!!)) added else it }
+                }
+                added
+            }.onSuccess {
+                adding = false
+                editing = null
+                open(it)
+            }.onFailure { connectError = it.message }
+        }
+    }
+
+    fun startEditing() {
+        connectError = null
+        editing = session?.takeIf { it.pension != null }
+    }
+
+    fun cancelEditing() {
+        connectError = null
+        editing = null
+    }
+
+    private fun pensionSession(account: PensionAccount) =
+        Session("IRP", account.institution, PensionSource(account), credentials = null, pension = account)
+
+    /** 읽지 못한 파일을 덮어쓰지 않도록, 저장하기 전에 반드시 한 번은 읽는다. */
+    private fun loadPensions() {
+        if (pensionsLoaded) return
+        pensions = try {
+            pensionStore.load().map(::pensionSession)
+        } catch (e: Exception) {
+            throw IllegalStateException("IRP 파일을 읽지 못했습니다. ${e.message.orEmpty()}", e)
+        }
+        pensionsLoaded = true
+    }
+
+    private fun updatePensions(change: (List<Session>) -> List<Session>) {
+        loadPensions()
+        val next = change(pensions)
+        try {
+            pensionStore.save(next.mapNotNull { it.pension })
+        } catch (e: Exception) {
+            throw IllegalStateException("IRP를 저장하지 못했습니다. ${e.message.orEmpty()}", e)
+        }
+        pensions = next
+    }
+
     fun startAdding() {
         connectError = null
         adding = true
@@ -155,7 +229,7 @@ class AppState(
         if (session?.sameAccount(account) != true) open(account)
     }
 
-    /** 실전투자 계좌를 모두 합쳐서 연다. */
+    /** 실전투자 계좌와 IRP를 모두 합쳐서 연다. */
     fun showCombined() {
         val members = combinable
         if (members.size < 2 || session?.members == members) return
@@ -164,7 +238,7 @@ class AppState(
 
     fun openSample() = open(Session("샘플", "0000000000", SampleAccountSource(today()), credentials = null))
 
-    /** 보고 있는 계좌의 키를 지우고 남은 계좌를 연다. 메모는 그대로 둔다. */
+    /** 보고 있는 계좌의 키나 직접 적은 IRP를 지우고 남은 계좌를 연다. 메모는 그대로 둔다. */
     fun disconnect() {
         val target = session ?: return
         if (target.combined) return
@@ -172,7 +246,10 @@ class AppState(
         if (target.sample) return close()
         connectError = null
         scope.launch {
-            attempt { updateAccounts { current -> current.filterNot { it.sameAccount(target) } } }
+            attempt {
+                if (target.pension != null) updatePensions { current -> current.filterNot { it.sameAccount(target) } }
+                else updateAccounts { current -> current.filterNot { it.sameAccount(target) } }
+            }
                 .onSuccess {
                     // 지우는 동안 다른 계좌로 옮겨 갔으면 그 화면을 유지한다.
                     val current = session ?: return@onSuccess
@@ -199,21 +276,21 @@ class AppState(
             accountsLoaded = true
             throw e
         }
-        accounts = saved.mapNotNull { (credentials, number) ->
+        connected = saved.mapNotNull { (credentials, number) ->
             val source = connectSource(credentials)
             val known = if (number.isNotBlank()) number else attempt { source.accountNumber() }
                 .onFailure { connectError = it.message }.getOrNull()
             known?.let { Session(credentials.server.label, it, source, credentials) }
         }
         accountsLoaded = true
-        if (accounts.size == saved.size && saved.any { it.number.isBlank() }) saveAccounts(accounts)
+        if (connected.size == saved.size && saved.any { it.number.isBlank() }) saveAccounts(connected)
     }
 
     private suspend fun updateAccounts(change: (List<Session>) -> List<Session>) = accountsLock.withLock {
         loadAccounts()
-        val next = change(accounts)
+        val next = change(connected)
         saveAccounts(next)
-        accounts = next
+        connected = next
     }
 
     private suspend fun saveAccounts(list: List<Session>) =
@@ -236,6 +313,7 @@ class AppState(
             tab = Tab.HOLDINGS
             openMemos(next.sample)
         }
+        if (next.pension != null) tab = Tab.HOLDINGS
         refresh()
     }
 
@@ -255,11 +333,16 @@ class AppState(
     fun refresh() {
         val source = session?.source ?: return
         accountJob?.cancel()
-        domestic = Load.Loading
-        overseas = Load.Loading
+        fun loading(market: Market) = if (market in source.markets) Load.Loading else null
+        domestic = loading(Market.KR)
+        overseas = loading(Market.US)
+        crypto = loading(Market.CRYPTO)
+        pension = loading(Market.PENSION)
         accountJob = scope.launch {
-            domestic = load { source.domestic() }
-            overseas = load { source.overseas() }
+            if (domestic != null) domestic = load { source.domestic() }
+            if (overseas != null) overseas = load { source.overseas() }
+            if (crypto != null) crypto = load { source.crypto() }
+            if (pension != null) pension = load { source.pension() }
         }
         loadTrades()
     }
@@ -277,11 +360,12 @@ class AppState(
     private fun loadTrades() {
         val source = session?.source ?: return
         tradesJob?.cancel()
-        trades = Market.entries.associateWith { Load.Loading }
+        val markets = source.markets.filter { it.hasTrades }
+        trades = markets.associateWith { Load.Loading }
         val to = today()
         val from = to.minus(period.length)
         tradesJob = scope.launch {
-            for (market in Market.entries) {
+            for (market in markets) {
                 val result = load { source.trades(market, from, to) }
                 trades = trades + (market to result)
             }
@@ -289,29 +373,33 @@ class AppState(
     }
 
     fun target(holding: Holding) =
-        MemoTarget(holding.stockKey, holding.stockKey, holding.name, "${holding.market.label} · ${holding.symbol}")
+        MemoTarget(holding.stockKey, holding.stockKey, holding.name, "${holding.market.label} · ${holding.caption}")
 
     fun target(trade: Trade) = MemoTarget(
         // 거래번호는 계좌마다 다시 시작하므로 계좌를 구분하는 값을 함께 넣는다.
         key = "trade:${(trade.account ?: session)?.accountTag}:${trade.key}",
         stockKey = trade.stockKey,
         title = trade.name,
-        subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}주",
+        subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}${trade.market.unit}",
         trade = trade,
     )
 
     private val Session.accountTag: String
         get() {
             // 이미 저장된 메모와 이어지도록 키움은 증권사 이름을 넣지 않던 형식을 유지한다.
-            val prefix = if (broker == Broker.KIS) "KIS:" else ""
+            val prefix = when (broker) {
+                Broker.KIS, Broker.UPBIT -> "$broker:"
+                Broker.KIWOOM, null -> ""
+            }
             return "$prefix$label:$account".hashCode().toUInt().toString(16)
         }
 
     fun memoText(key: String) = memos[key]?.text.orEmpty()
 
-    /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시가 없어 실전투자 거래만 보낸다. */
+    /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시와 코인이 없어 실전투자 주식 거래만 보낸다. */
     fun journalLink(target: MemoTarget): String? {
         val trade = target.trade ?: return null
+        if (trade.market == Market.CRYPTO) return null
         if ((trade.account ?: session)?.credentials?.server != Server.REAL || trade.side != TradeSide.BUY) return null
         if (trade.price <= 0 || trade.quantity <= 0) return null
         return journalLink(webUrl, trade, memoText(target.key).ifBlank { memoText(target.stockKey) })

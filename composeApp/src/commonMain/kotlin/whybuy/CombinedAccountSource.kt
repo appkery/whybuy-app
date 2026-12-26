@@ -8,10 +8,12 @@ import kotlinx.datetime.LocalDate
 
 /** 여러 계좌를 한 계좌처럼 합쳐 보여준다. 일부 계좌가 실패하면 나머지만 합치고 실패한 계좌를 missing에 남긴다. */
 class CombinedAccountSource(private val members: List<Session>) : AccountSource {
+    override val markets = Market.entries.filter { market -> members.any { market in it.markets } }
+
     override suspend fun accountNumber() = ""
 
     override suspend fun domestic(): DomesticAccount {
-        val (loaded, missing) = fetch { it.domestic() }
+        val (loaded, missing) = fetch(Market.KR) { it.domestic() }
         val accounts = loaded.map { it.second }
         return DomesticAccount(
             deposit = accounts.sumOf { it.deposit },
@@ -26,7 +28,7 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
     }
 
     override suspend fun overseas(): OverseasAccount {
-        val (loaded, missing) = fetch { it.overseas() }
+        val (loaded, missing) = fetch(Market.US) { it.overseas() }
         val accounts = loaded.map { it.second }
         return OverseasAccount(
             cash = accounts.flatMap { it.cash }.groupBy { it.currency }
@@ -40,8 +42,35 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
         )
     }
 
+    override suspend fun crypto(): CryptoAccount {
+        val (loaded, missing) = fetch(Market.CRYPTO) { it.crypto() }
+        val accounts = loaded.map { it.second }
+        return CryptoAccount(
+            cash = accounts.sumOf { it.cash },
+            orderable = accounts.sumOf { it.orderable },
+            invested = accounts.sumOf { it.invested },
+            value = accounts.sumOf { it.value },
+            profit = accounts.sumOf { it.profit },
+            holdings = mergeHoldings(loaded.map { (session, account) -> session to account.holdings }),
+            unpriced = accounts.flatMap { it.unpriced }.distinct(),
+            missing = missing,
+        )
+    }
+
+    override suspend fun pension(): PensionBalance {
+        val (loaded, missing) = fetch(Market.PENSION) { it.pension() }
+        val accounts = loaded.map { it.second }
+        return PensionBalance(
+            invested = accounts.sumOf { it.invested },
+            value = accounts.sumOf { it.value },
+            profit = accounts.sumOf { it.profit },
+            holdings = mergeHoldings(loaded.map { (session, account) -> session to account.holdings }),
+            missing = missing,
+        )
+    }
+
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
-        val (loaded, missing) = fetch { it.trades(market, from, to) }
+        val (loaded, missing) = fetch(market) { it.trades(market, from, to) }
         return TradePage(
             trades = loaded.flatMap { (session, page) -> page.trades.map { it.copy(account = session) } }
                 .sortedByDescending { it.date },
@@ -51,7 +80,11 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
     }
 
     /** 요청 제한은 계좌의 키마다 따로 걸리므로 계좌끼리는 동시에 조회한다. */
-    private suspend fun <T> fetch(block: suspend (AccountSource) -> T): Pair<List<Pair<Session, T>>, List<String>> {
+    private suspend fun <T> fetch(
+        market: Market,
+        block: suspend (AccountSource) -> T,
+    ): Pair<List<Pair<Session, T>>, List<String>> {
+        val members = members.filter { market in it.markets }
         val results = coroutineScope {
             members.map { session ->
                 async {
@@ -85,9 +118,11 @@ private fun mergeHoldings(accounts: List<Pair<Session, List<Holding>>>): List<Ho
             val quantity = rows.sumOf { it.quantity }
             val invested = rows.sumOf { it.averagePrice * it.quantity }
             val profit = rows.sumOf { it.profit }
+            // 입금받은 코인은 산 가격을 모르므로 평균 단가 계산에서 뺀다.
+            val bought = rows.filter { it.market != Market.CRYPTO || it.averagePrice > 0 }.sumOf { it.quantity }
             first.copy(
                 quantity = quantity,
-                averagePrice = if (quantity > 0) invested / quantity else 0.0,
+                averagePrice = if (bought > 0) invested / bought else 0.0,
                 value = rows.sumOf { it.value },
                 profit = profit,
                 profitRate = if (invested > 0) profit / invested * 100 else 0.0,

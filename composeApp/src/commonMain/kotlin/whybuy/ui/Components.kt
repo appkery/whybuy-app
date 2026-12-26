@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -131,7 +132,7 @@ fun <T> FilterTabs(items: List<T>, current: T, label: (T) -> String, onSelect: (
 fun <T> RadioGroup(title: String, items: List<T>, current: T, label: (T) -> String, onSelect: (T) -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             items.forEach { item ->
                 Row(
                     Modifier.selectable(item == current, role = Role.RadioButton) { onSelect(item) }

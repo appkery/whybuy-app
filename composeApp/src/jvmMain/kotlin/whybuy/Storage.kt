@@ -40,13 +40,24 @@ class FileMemoStore(private val file: Path) : MemoStore {
     override fun load(): List<Memo> =
         if (file.exists()) json.decodeFromString(file.readText()) else emptyList()
 
-    override fun save(memos: List<Memo>) {
-        file.parent.createDirectories()
-        // 쓰는 도중 앱이 꺼져도 기존 파일이 깨지지 않도록 임시 파일을 만든 뒤 바꿔치기한다.
-        val temporary = file.resolveSibling("${file.fileName}.tmp")
-        temporary.writeText(json.encodeToString(memos))
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    }
+    override fun save(memos: List<Memo>) = file.replaceText(json.encodeToString(memos))
+}
+
+class FilePensionStore(private val file: Path) : PensionStore {
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+
+    override fun load(): List<PensionAccount> =
+        if (file.exists()) json.decodeFromString(file.readText()) else emptyList()
+
+    override fun save(accounts: List<PensionAccount>) = file.replaceText(json.encodeToString(accounts))
+}
+
+/** 쓰는 도중 앱이 꺼져도 기존 파일이 깨지지 않도록 임시 파일을 만든 뒤 바꿔치기한다. */
+private fun Path.replaceText(text: String) {
+    parent.createDirectories()
+    val temporary = resolveSibling("$fileName.tmp")
+    temporary.writeText(text)
+    Files.move(temporary, this, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 }
 
 fun defaultAuthenticator(): Authenticator? = if (osName.startsWith("Mac")) MacAuthenticator else null
