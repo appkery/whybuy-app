@@ -16,9 +16,9 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
         val (loaded, missing) = fetch(Market.KR) { it.domestic() }
         val accounts = loaded.map { it.second }
         return DomesticAccount(
-            deposit = accounts.sumOf { it.deposit },
-            depositD2 = accounts.sumOf { it.depositD2 },
-            orderable = accounts.sumOf { it.orderable },
+            deposit = accounts.mapNotNull { it.deposit }.sumOrNull(),
+            depositD2 = accounts.mapNotNull { it.depositD2 }.sumOrNull(),
+            orderable = accounts.mapNotNull { it.orderable }.sumOrNull(),
             invested = accounts.sumOf { it.invested },
             value = accounts.sumOf { it.value },
             profit = accounts.sumOf { it.profit },
@@ -132,3 +132,6 @@ private fun mergeHoldings(accounts: List<Pair<Session, List<Holding>>>): List<Ho
             )
         }
         .sortedByDescending { it.valueKrw }
+
+/** 아는 값만 더한다. 아무 계좌도 알려주지 않았으면 null이다. */
+private fun List<Double>.sumOrNull() = if (isEmpty()) null else sum()

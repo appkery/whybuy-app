@@ -408,8 +408,8 @@ class AppState(
         get() {
             // 이미 저장된 메모와 이어지도록 키움은 증권사 이름을 넣지 않던 형식을 유지한다.
             val prefix = when (broker) {
-                Broker.KIS, Broker.UPBIT -> "$broker:"
                 Broker.KIWOOM, null -> ""
+                else -> "$broker:"
             }
             return "$prefix$label:$account".hashCode().toUInt().toString(16)
         }

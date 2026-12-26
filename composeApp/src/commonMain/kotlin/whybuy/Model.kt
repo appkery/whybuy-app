@@ -60,9 +60,10 @@ data class HoldingSort(val column: HoldingColumn, val descending: Boolean) {
 }
 
 data class DomesticAccount(
-    val deposit: Double,
-    val depositD2: Double,
-    val orderable: Double,
+    /** 예수금과 주문 가능 금액은 알려주지 않는 증권사가 있어 비어 있을 수 있다. */
+    val deposit: Double?,
+    val depositD2: Double?,
+    val orderable: Double?,
     val invested: Double,
     val value: Double,
     val profit: Double,
@@ -147,10 +148,23 @@ data class Memo(
 fun stockKey(market: Market, symbol: String) = "stock:$market:$symbol"
 
 @Serializable
-enum class Broker(val label: String, val keyLabel: String, val secretLabel: String) {
+enum class Broker(
+    val label: String,
+    val keyLabel: String,
+    val secretLabel: String,
+    val hasMock: Boolean = true,
+    /** 사용자가 적어야 하는 계좌번호의 자릿수. 키로 번호를 알 수 있으면 null이다. */
+    val accountDigits: IntRange? = null,
+) {
     KIWOOM("키움증권", "App Key", "Secret Key"),
-    KIS("한국투자증권", "App Key", "App Secret"),
-    UPBIT("업비트", "Access Key", "Secret Key"),
+    KIS("한국투자증권", "App Key", "App Secret", accountDigits = 10..10),
+    LS("LS증권", "App Key", "App Secret Key"),
+    DB("DB증권", "App Key", "App Secret", accountDigits = 8..14),
+    NH("NH투자증권", "App Key", "App Secret", accountDigits = 11..11),
+    TOSS("토스증권", "Client ID", "Client Secret", hasMock = false),
+    MERITZ("메리츠증권", "App Key", "App Secret", hasMock = false, accountDigits = 8..14),
+    KB("KB증권", "App Key", "App Secret", hasMock = false, accountDigits = 8..14),
+    UPBIT("업비트", "Access Key", "Secret Key", hasMock = false),
 }
 
 /** 업비트는 계좌를 구분할 번호를 주지 않아 하나만 연결한다. 키를 새로 발급받아도 같은 계좌로 이어진다. */
@@ -166,7 +180,7 @@ data class Credentials(
     val secretKey: String,
     /** 키움만 지원하던 버전이 저장한 키에는 없다. */
     val broker: Broker = Broker.KIWOOM,
-    /** 사용자가 적은 계좌번호 10자리. 키로 번호를 알 수 있는 키움은 비워 둔다. */
+    /** 사용자가 적은 계좌번호. 키로 번호를 알 수 있는 증권사는 비워 둔다. */
     val account: String = "",
 ) {
     // 로그나 예외 메시지에 키가 섞여 나가지 않게 한다.
