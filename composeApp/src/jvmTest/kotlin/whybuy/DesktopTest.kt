@@ -14,6 +14,8 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,8 +163,8 @@ class DesktopTest {
         state.selected = state.target(holding)
         render("holdings", state)
         render("holdings-collapsed", state, click = Offset(100f, 312f))
-        assertEquals(setOf(Market.KR), state.collapsed)
-        state.toggle(Market.KR)
+        assertTrue(state.isCollapsed(Market.KR, empty = false))
+        state.toggle(Market.KR, empty = false)
         render("holdings-sorted", state, click = Offset(796f, 354f))
         assertEquals(HoldingSort(HoldingColumn.RATE, descending = true), state.sort)
         state.show(Tab.TRADES)
@@ -212,6 +214,11 @@ class DesktopTest {
         state.refresh()
         state.show(Tab.HOLDINGS)
         render("combined-partial", state)
+        state.switchTo(state.accounts.first { it.broker == Broker.KIS })
+        render("failed-collapsed", state)
+        render("failed-opened", state, click = Offset(100f, 312f))
+        assertFalse(state.isCollapsed(Market.KR, empty = true))
+        state.toggle(Market.KR, empty = true)
         failing = false
         state.connect(Credentials(Server.REAL, "access", "secret", Broker.UPBIT))
         state.show(Tab.HOLDINGS)
