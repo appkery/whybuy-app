@@ -1,6 +1,6 @@
 # 왜샀지
 
-키움증권, 한국투자증권, 업비트 계좌를 조회하고, 종목과 거래마다 산 이유를 적어두는 데스크탑 앱입니다.
+국내 증권사 8곳과 업비트 계좌를 조회하고, 종목과 거래마다 산 이유를 적어두는 데스크탑 앱입니다.
 Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하며 주문 기능은 없습니다.
 
 ## 준비
@@ -11,6 +11,22 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 
 한국투자증권 계좌는 [KIS Developers](https://apiportal.koreainvestment.com)에서 계좌별로 신청해 App Key와 App Secret을 발급받습니다.
 계좌번호 10자리(8자리 + 상품 코드 2자리)도 함께 입력합니다. 퇴직연금(29)과 선물옵션(03, 08) 계좌는 지원하지 않습니다.
+
+다른 증권사는 아래에서 신청합니다. 모두 조회 API만 부르며, 주문 기능은 없습니다.
+
+| 증권사 | 신청 | 입력하는 것 | 모의투자 |
+| --- | --- | --- | --- |
+| LS증권 | [LS OPEN API](https://openapi.ls-sec.co.kr) | App Key, App Secret Key | 지원 |
+| DB증권 | [DB증권 Open API](https://openapi.dbsec.co.kr) | 계좌번호, App Key, App Secret | 지원 |
+| NH투자증권 | [PLUG](https://www.nhplug.com) | 계좌번호 11자리, App Key, App Secret | 지원 |
+| 토스증권 | [토스증권 Open API](https://developers.tossinvest.com) | Client ID, Client Secret | 없음 |
+| 메리츠증권 | [메리츠 Open API](https://openapi.imeritz.com) | 계좌번호, App Key, App Secret | 없음 |
+| KB증권 | [KB증권 Open API](https://openapi.kbsec.com) | 계좌번호, App Key, App Secret | 없음 |
+
+- DB, 메리츠, KB는 키가 어느 계좌의 것인지 알려주지 않습니다. 적은 번호는 확인되지 않고 계좌를 구분하는 데만 쓰므로, 키를 발급받은 계좌의 번호를 적습니다.
+- 토스증권은 이 컴퓨터의 공인 IP를 등록해야 합니다. 토큰을 하나만 쓸 수 있어, 같은 키를 쓰는 다른 프로그램은 연결이 끊깁니다.
+- 메리츠증권은 모든 요청에 이 컴퓨터의 MAC 주소를 요구해 함께 보냅니다.
+- NH투자증권의 N2(엔투) 키는 지원하지 않습니다.
 
 업비트는 [Open API 관리](https://upbit.com/mypage/open_api_management)에서 Access Key와 Secret Key를 발급받습니다.
 권한은 **자산조회**와 **주문조회**만 켜고, 이 컴퓨터의 공인 IP를 등록합니다. 주문이나 출금 권한은 필요 없습니다.
@@ -148,6 +164,26 @@ DMG는 `composeApp/build/compose/binaries/main/dmg`에 생깁니다. 버전은 `
 - 모의투자는 미국 주식 잔고 조회를 지원하지 않습니다.
 - 접근토큰은 1분에 한 번만 발급되고, 발급할 때마다 알림톡이 옵니다. 앱을 켠 동안에는 받은 토큰을 다시 씁니다.
 
+## 사용하는 그 밖의 증권사 API
+
+| 증권사 | 국내 예수금, 잔고, 거래 내역 | 미국 잔고, 예수금, 거래 내역 | 목록 |
+| --- | --- | --- | --- |
+| LS | CSPAQ12200, t0424, CDPCQ04700 | COSOQ00201, CDPCQ04700 | `LsReadApi` |
+| DB | CDPCQ00100, CSPAQ03420, CDPCQ04700 | CAZCQ00400, CAZCQ00200 | `DbReadApi` |
+| NH | `/krstock/inquiry/v1/balance`, `/common/inquiry/v1/totalTransaction` | `/gbstock/inquiry/v1/balance`, `/gbstock/inquiry/v1/dailyTransaction` | `NhReadApi` |
+| 토스 | `/api/v1/holdings`, `/api/v1/buying-power`, `/api/v1/orders` | 왼쪽과 같음, `/api/v1/exchange-rate` | `TossReadApi` |
+| 메리츠 | `/accounts/v1/me/deposit`, `/holdings`, `/transactions` | `/accounts/v1/me/overseas/holdings`, `/currencies`, `/trading/v1/overseas/orders/history` | `MeritzReadApi` |
+| KB | SSQM0004, SSQM2952, SWQA2301 | SPQM2226, SKQM3350, SPQM2204 | `KbReadApi` |
+
+각 증권사의 공식 명세를 기준으로 했습니다. **실제 계좌로는 아직 확인하지 못했고**, 명세대로 지어낸 응답으로만 테스트했습니다.
+
+- DB, 메리츠, KB의 국내 거래 내역은 계좌 원장에서 읽어 날짜가 체결일이 아니라 결제일일 수 있습니다. LS와 NH는 주문일이나 실거래일을 함께 주면 그 날짜를 씁니다.
+- 토스증권은 예수금을 알려주지 않습니다. 원화는 "주문 가능"만 표시하고, "USD 예수금" 자리에는 달러로 살 수 있는 금액을 표시합니다.
+- 토스증권의 거래 내역에는 시간외 종가처럼 Open API가 지원하지 않는 주문과 아직 끝나지 않은 주문이 나오지 않습니다. 기간은 주문한 날이 기준입니다.
+- DB증권은 "주문 가능" 금액을 표시하지 않습니다. "모든 계좌"의 예수금과 주문 가능 금액은 알려주는 증권사만 더한 값입니다.
+- 메리츠와 KB의 미국 거래, 국내 수수료가 붙은 NH의 미국 거래는 수수료를 "—"로 표시합니다.
+- LS와 DB는 실전투자로 고른 키가 모의투자용이면 연결을 막습니다. 응답 메시지로 구분하므로 놓칠 수 있습니다.
+
 ## 사용하는 업비트 API
 
 | 용도 | 경로 |
@@ -167,7 +203,7 @@ DMG는 `composeApp/build/compose/binaries/main/dmg`에 생깁니다. 버전은 `
 
 - `composeApp/src/commonMain`: 증권사 연동, 상태, 화면
 - `composeApp/src/jvmMain`: 앱 시작점, 키체인, 메모 파일
-- 다른 증권사는 `Broker`에 넣고 `AccountSource`를 구현해 추가합니다.
+- 다른 증권사는 `Broker`에 넣고 `AccountSource`를 구현해 추가합니다. 토큰과 호출 간격은 `broker/BrokerHttp.kt`의 `BrokerClient`가 맡습니다.
 
 ## 디자인
 

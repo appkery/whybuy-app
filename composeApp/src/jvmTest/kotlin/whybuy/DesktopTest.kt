@@ -152,6 +152,9 @@ class DesktopTest {
         )
         state.start()
         render("connect", state)
+        render("connect-menu", state, click = SELECT)
+        // 계좌번호와 안내가 함께 나오는 증권사도 남긴다.
+        render("connect-meritz", state, click = SELECT, then = Offset(590f, 538f))
         state.openSample()
         val holding = state.domestic.valueOrNull!!.holdings.first()
         val trade = state.trades.getValue(Market.KR).valueOrNull!!.trades.first()
@@ -227,8 +230,8 @@ class DesktopTest {
         render("combined-upbit", state)
         state.startAdding()
         render("add-account", state)
-        render("add-upbit-account", state, click = Offset(660f, 260f))
-        render("add-kis-account", state, click = Offset(535f, 260f))
+        render("add-upbit-account", state, click = SELECT, then = Offset(590f, 610f))
+        render("add-kis-account", state, click = SELECT, then = Offset(590f, 358f))
     }
 
     @Test
@@ -261,7 +264,7 @@ class DesktopTest {
             { today },
         )
         state.start()
-        render("connect-irp", state, click = Offset(440f, 279f))
+        render("connect-irp", state, click = SELECT, then = Offset(590f, 646f))
         state.connect(Credentials(Server.REAL, "key", "secret"))
         state.savePension(PensionAccount("신한은행", today, listOf(PensionProduct("c", "정기예금 6개월", 500_000, 507_500))))
         state.savePension(
@@ -284,7 +287,7 @@ class DesktopTest {
         render("combined-irp", state)
     }
 
-    private fun render(name: String, state: AppState, click: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {
+    private fun render(name: String, state: AppState, click: Offset? = null, then: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {
         val browser = object : UriHandler {
             override fun openUri(uri: String) = openUri(uri)
         }
@@ -293,17 +296,22 @@ class DesktopTest {
         }
         try {
             scene.render(0)
-            click?.let {
-                scene.sendPointerEvent(PointerEventType.Press, it)
-                scene.sendPointerEvent(PointerEventType.Release, it)
-                scene.render(100_000_000)
-                scene.render(500_000_000)
+            listOfNotNull(click, then).forEachIndexed { index, position ->
+                scene.sendPointerEvent(PointerEventType.Press, position)
+                scene.sendPointerEvent(PointerEventType.Release, position)
+                // 메뉴가 다 펼쳐진 다음에 눌러야 항목이 제자리에 있다.
+                for (frame in 1..9) scene.render(index * 1_000_000_000L + frame * 100_000_000L)
             }
-            val image = scene.render(1_000_000_000)
+            val image = scene.render(2_000_000_000)
             File("build/screens").apply { mkdirs() }.resolve("$name.png")
                 .writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
         } finally {
             scene.close()
         }
+    }
+
+    private companion object {
+        /** 연결 화면의 증권사 선택 상자. */
+        val SELECT = Offset(590f, 276f)
     }
 }

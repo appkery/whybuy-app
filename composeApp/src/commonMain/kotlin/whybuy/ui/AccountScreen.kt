@@ -251,9 +251,9 @@ private fun Summary(state: AppState) {
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             kr?.let {
-                Figure("원화 예수금", formatMoney(it.deposit, "KRW"))
-                Figure("D+2 예수금", formatMoney(it.depositD2, "KRW"))
-                Figure("주문 가능", formatMoney(it.orderable, "KRW"))
+                it.deposit?.let { amount -> Figure("원화 예수금", formatMoney(amount, "KRW")) }
+                it.depositD2?.let { amount -> Figure("D+2 예수금", formatMoney(amount, "KRW")) }
+                it.orderable?.let { amount -> Figure("주문 가능", formatMoney(amount, "KRW")) }
             }
             us?.cash?.forEach { Figure("${it.currency} 예수금", formatMoney(it.amount, it.currency)) }
             crypto?.let {

@@ -18,14 +18,28 @@ import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
 import java.awt.event.InputEvent
+import java.net.NetworkInterface
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import whybuy.broker.KeyGates
+import whybuy.db.DbAccountSource
+import whybuy.db.DbClient
+import whybuy.kb.KbAccountSource
+import whybuy.kb.KbClient
 import whybuy.kis.KisAccountSource
 import whybuy.kis.KisClient
 import whybuy.kis.KisTokens
 import whybuy.kiwoom.KiwoomAccountSource
 import whybuy.kiwoom.KiwoomClient
+import whybuy.ls.LsAccountSource
+import whybuy.ls.LsClient
+import whybuy.meritz.MeritzAccountSource
+import whybuy.meritz.MeritzClient
+import whybuy.nh.NhAccountSource
+import whybuy.nh.NhClient
+import whybuy.toss.TossAccountSource
+import whybuy.toss.TossClient
 import whybuy.ui.App
 import whybuy.upbit.UpbitAccountSource
 import whybuy.upbit.UpbitClient
@@ -33,6 +47,14 @@ import whybuy.upbit.UpbitClient
 /** 사용자가 앱을 쓰고 있는지 알 수 있는 이벤트와, 앱으로 돌아왔다는 이벤트. */
 private const val USER_EVENTS = AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK or
     AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK or AWTEvent.WINDOW_FOCUS_EVENT_MASK
+
+/** 메리츠증권에 보내는 12자리 MAC 주소. 읽지 못하면 0으로 채운다. */
+private fun readMacAddress(): String = runCatching {
+    NetworkInterface.getNetworkInterfaces().asSequence()
+        .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+        .firstNotNullOfOrNull { it.hardwareAddress?.takeIf { address -> address.size == 6 } }
+        ?.joinToString("") { "%02X".format(it) }
+}.getOrNull() ?: "000000000000"
 
 fun main() {
     val http = HttpClient(Java) {
@@ -43,6 +65,8 @@ fun main() {
         }
     }
     val kisTokens = KisTokens()
+    val keyGates = KeyGates()
+    val macAddress by lazy(::readMacAddress)
     application {
         val scope = rememberCoroutineScope()
         val state = remember {
@@ -54,6 +78,12 @@ fun main() {
                     when (it.broker) {
                         Broker.KIWOOM -> KiwoomAccountSource(KiwoomClient(http, it))
                         Broker.KIS -> KisAccountSource(KisClient(http, it, kisTokens))
+                        Broker.LS -> LsAccountSource(LsClient(http, it, keyGates))
+                        Broker.DB -> DbAccountSource(DbClient(http, it, keyGates))
+                        Broker.NH -> NhAccountSource(NhClient(http, it, keyGates))
+                        Broker.TOSS -> TossAccountSource(TossClient(http, it, keyGates))
+                        Broker.MERITZ -> MeritzAccountSource(MeritzClient(http, it, keyGates, macAddress))
+                        Broker.KB -> KbAccountSource(KbClient(http, it, keyGates))
                         Broker.UPBIT -> UpbitAccountSource(UpbitClient(http, it))
                     }
                 },

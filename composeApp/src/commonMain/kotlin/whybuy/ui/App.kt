@@ -47,6 +47,8 @@ fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
     }
 }
 
+private const val UNVERIFIED_NUMBER = "증권사가 키의 계좌번호를 알려주지 않아, 적은 번호로 계좌를 구분합니다. 키를 발급받은 계좌의 번호를 적으세요."
+
 @Composable
 private fun ConnectScreen(state: AppState) {
     // null이면 키 없이 직접 적는 IRP다.
@@ -57,7 +59,7 @@ private fun ConnectScreen(state: AppState) {
     var appKey by remember { mutableStateOf("") }
     var secretKey by remember { mutableStateOf("") }
 
-    val accountDigits = if (broker == Broker.KIS) account.filter { it in '0'..'9' } else ""
+    val accountDigits = if (broker.accountDigits != null) account.filter { it in '0'..'9' } else ""
 
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 440.dp).padding(vertical = 56.dp, horizontal = 24.dp)) {
@@ -69,7 +71,7 @@ private fun ConnectScreen(state: AppState) {
                 Modifier.padding(top = 12.dp, bottom = 32.dp),
                 color = Palette.muted,
             )
-            RadioGroup("증권사·거래소", Broker.entries + null, selected, { it?.label ?: "IRP 직접 입력" }) { selected = it }
+            Select("증권사·거래소", Broker.entries + null, selected, { it?.label ?: "IRP 직접 입력" }) { selected = it }
             if (selected == null) {
                 PensionForm(
                     state, original = null,
@@ -79,9 +81,13 @@ private fun ConnectScreen(state: AppState) {
                 return@Column
             }
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (broker != Broker.UPBIT) RadioGroup("구분", Server.entries, server, { it.label }) { server = it }
-                if (broker == Broker.KIS) {
-                    Field("계좌번호 10자리", account, { account = it }, placeholder = "12345678-01")
+                if (broker.hasMock) RadioGroup("구분", Server.entries, server, { it.label }) { server = it }
+                broker.accountDigits?.let { digits ->
+                    Field(
+                        if (digits.first == digits.last) "계좌번호 ${digits.first}자리" else "계좌번호",
+                        account, { account = it },
+                        placeholder = if (broker == Broker.KIS) "12345678-01" else "숫자만 입력해도 됩니다",
+                    )
                 }
                 KeyField(broker.keyLabel, appKey) { appKey = it }
                 KeyField(broker.secretLabel, secretKey) { secretKey = it }
@@ -96,6 +102,13 @@ private fun ConnectScreen(state: AppState) {
             val notice = when (broker) {
                 Broker.KIWOOM -> null
                 Broker.KIS -> "앱을 켜고 처음 조회할 때마다 한국투자증권이 접근토큰 발급 알림톡을 보냅니다."
+                Broker.LS -> null
+                Broker.DB -> UNVERIFIED_NUMBER
+                Broker.NH -> "앱을 켜고 처음 조회할 때마다 NH투자증권이 접근토큰 발급 알림을 보냅니다. N2(엔투) 키는 지원하지 않습니다."
+                Broker.TOSS -> "토스증권 Open API 설정에 이 컴퓨터의 공인 IP를 등록하세요. " +
+                    "토큰을 하나만 쓸 수 있어, 같은 키를 쓰는 다른 프로그램은 연결이 끊깁니다."
+                Broker.MERITZ -> "$UNVERIFIED_NUMBER 메리츠증권이 요구해 이 컴퓨터의 MAC 주소도 함께 전송합니다."
+                Broker.KB -> UNVERIFIED_NUMBER
                 Broker.UPBIT -> "업비트 Open API 관리에서 자산조회와 주문조회 권한만 켜고, 이 컴퓨터의 공인 IP를 등록하세요. " +
                     "업비트 계좌는 하나만 연결되며, 다시 연결하면 키가 바뀝니다."
             }
@@ -111,12 +124,11 @@ private fun ConnectScreen(state: AppState) {
             PrimaryButton(
                 if (state.connecting) "연결 중" else "계좌 연결",
                 onClick = {
-                    // 업비트에는 모의투자가 없다.
-                    val target = if (broker == Broker.UPBIT) Server.REAL else server
+                    val target = if (broker.hasMock) server else Server.REAL
                     state.connect(Credentials(target, appKey.trim(), secretKey.trim(), broker, accountDigits))
                 },
                 enabled = appKey.isNotBlank() && secretKey.isNotBlank() && !state.connecting &&
-                    (broker != Broker.KIS || accountDigits.length == 10),
+                    broker.accountDigits.let { it == null || accountDigits.length in it },
                 modifier = Modifier.padding(top = 24.dp).fillMaxWidth(),
                 height = 40.dp,
             )
