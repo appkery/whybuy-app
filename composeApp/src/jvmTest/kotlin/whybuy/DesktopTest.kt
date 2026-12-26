@@ -160,6 +160,8 @@ class DesktopTest {
         render("holdings-collapsed", state, click = Offset(100f, 312f))
         assertEquals(setOf(Market.KR), state.collapsed)
         state.toggle(Market.KR)
+        render("holdings-sorted", state, click = Offset(796f, 354f))
+        assertEquals(HoldingSort(HoldingColumn.RATE, descending = true), state.sort)
         state.show(Tab.TRADES)
         render("trades", state)
     }

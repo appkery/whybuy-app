@@ -109,6 +109,8 @@ class AppState(
     var selected by mutableStateOf<MemoTarget?>(null)
     /** 접어 둔 시장. 보유 종목과 거래 내역, 모든 계좌가 함께 쓴다. */
     var collapsed by mutableStateOf<Set<Market>>(emptySet()); private set
+    /** 보유 종목의 정렬. null이면 증권사가 준 순서다. */
+    var sort by mutableStateOf<HoldingSort?>(null); private set
 
     var memos by mutableStateOf<Map<String, Memo>>(emptyMap()); private set
     var memoError by mutableStateOf<String?>(null); private set
@@ -353,6 +355,17 @@ class AppState(
     fun show(next: Tab) {
         tab = next
         selected = null
+    }
+
+    /** 같은 열을 다시 누르면 방향을 뒤집고, 한 번 더 누르면 원래 순서로 돌린다. 이름은 가나다순, 숫자는 큰 순서부터다. */
+    fun sortBy(column: HoldingColumn) {
+        val current = sort?.takeIf { it.column == column }
+        val descendingFirst = column != HoldingColumn.NAME
+        sort = when (current?.descending) {
+            null -> HoldingSort(column, descendingFirst)
+            descendingFirst -> HoldingSort(column, !descendingFirst)
+            else -> null
+        }
     }
 
     fun toggle(market: Market) {

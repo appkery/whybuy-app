@@ -278,6 +278,30 @@ class AppStateTest {
     }
 
     @Test
+    fun cyclesSortDirection() = runTest {
+        val state = state()
+        state.sortBy(HoldingColumn.VALUE)
+        assertEquals(HoldingSort(HoldingColumn.VALUE, descending = true), state.sort)
+        state.sortBy(HoldingColumn.VALUE)
+        assertEquals(HoldingSort(HoldingColumn.VALUE, descending = false), state.sort)
+        state.sortBy(HoldingColumn.NAME)
+        assertEquals(HoldingSort(HoldingColumn.NAME, descending = false), state.sort)
+        state.sortBy(HoldingColumn.NAME)
+        state.sortBy(HoldingColumn.NAME)
+        assertNull(state.sort)
+    }
+
+    @Test
+    fun keepsUnknownRateLast() {
+        fun coin(name: String, average: Double, rate: Double) =
+            Holding(Market.CRYPTO, name, name, 1.0, average, 1.0, 1.0, 0.0, rate, 1.0)
+        val coins = listOf(coin("모름", 0.0, 0.0), coin("손실", 1.0, -5.0), coin("수익", 1.0, 5.0))
+        fun names(descending: Boolean) = HoldingSort(HoldingColumn.RATE, descending).apply(coins).map { it.name }
+        assertEquals(listOf("수익", "손실", "모름"), names(descending = true))
+        assertEquals(listOf("손실", "수익", "모름"), names(descending = false))
+    }
+
+    @Test
     fun weighsAveragePriceByQuantity() = runTest {
         fun member(number: String, quantity: Double, average: Double) = Session(
             "실전투자", number,
