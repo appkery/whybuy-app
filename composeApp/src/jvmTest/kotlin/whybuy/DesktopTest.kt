@@ -238,11 +238,14 @@ class DesktopTest {
     fun pensionsSurviveReload() {
         val file = Files.createTempDirectory("whybuy").resolve("nested/pensions.json")
         val pensions = listOf(
-            PensionAccount("우리은행", LocalDate(2026, 12, 1), listOf(PensionProduct("a", "정기예금", 1_000_000, 1_050_000))),
+            PensionAccount("우리은행", LocalDate(2026, 12, 1), listOf(PensionProduct("a", "정기예금", 1_000_000, 1_050_000, Market.US))),
         )
         assertEquals(emptyList(), FilePensionStore(file).load())
         FilePensionStore(file).save(pensions)
         assertEquals(pensions, FilePensionStore(file).load())
+        // 시장을 고르지 않던 버전의 파일도 읽는다.
+        file.writeText("""[{"institution":"우리은행","asOf":"2026-12-01","products":[{"id":"a","name":"예금","invested":1,"value":2}]}]""")
+        assertEquals(null, FilePensionStore(file).load().single().products.single().market)
     }
 
     @Test
@@ -281,11 +284,11 @@ class DesktopTest {
                 "우리은행", LocalDate(2026, 12, 1),
                 listOf(
                     PensionProduct("a", "정기예금 1년", 10_000_000, 10_240_000),
-                    PensionProduct("b", "미래에셋 TDF 2045", 6_000_000, 5_870_000),
+                    PensionProduct("b", "TIGER 미국S&P500", 6_000_000, 5_870_000),
                 ),
             ),
         )
-        state.selected = state.target(state.pension.valueOrNull!!.holdings.first())
+        state.selected = state.target(state.domestic.valueOrNull!!.holdings.first())
         render("irp-holdings", state)
         render("irp-menu", state, click = Offset(200f, 28f))
         render("irp-delete", state, click = Offset(1140f, 28f))

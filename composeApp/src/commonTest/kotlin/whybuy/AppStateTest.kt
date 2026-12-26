@@ -43,7 +43,7 @@ class AppStateTest {
         })
         state.connect(key)
         advanceUntilIdle()
-        assertEquals(3, state.domestic.valueOrNull?.holdings?.size)
+        assertEquals(sample.domestic().holdings, state.domestic.valueOrNull?.holdings)
         assertIs<Load.Failed>(state.overseas)
     }
 

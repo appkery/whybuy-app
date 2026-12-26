@@ -57,20 +57,8 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
         )
     }
 
-    override suspend fun pension(): PensionBalance {
-        val (loaded, missing) = fetch(Market.PENSION) { it.pension() }
-        val accounts = loaded.map { it.second }
-        return PensionBalance(
-            invested = accounts.sumOf { it.invested },
-            value = accounts.sumOf { it.value },
-            profit = accounts.sumOf { it.profit },
-            holdings = mergeHoldings(loaded.map { (session, account) -> session to account.holdings }),
-            missing = missing,
-        )
-    }
-
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage {
-        val (loaded, missing) = fetch(market) { it.trades(market, from, to) }
+        val (loaded, missing) = fetch(market, members.filter { market in it.tradeMarkets }) { it.trades(market, from, to) }
         return TradePage(
             trades = loaded.flatMap { (session, page) -> page.trades.map { it.copy(account = session) } }
                 .sortedByDescending { it.date },
@@ -82,9 +70,9 @@ class CombinedAccountSource(private val members: List<Session>) : AccountSource 
     /** 요청 제한은 계좌의 키마다 따로 걸리므로 계좌끼리는 동시에 조회한다. */
     private suspend fun <T> fetch(
         market: Market,
+        members: List<Session> = this.members.filter { market in it.markets },
         block: suspend (AccountSource) -> T,
     ): Pair<List<Pair<Session, T>>, List<String>> {
-        val members = members.filter { market in it.markets }
         val results = coroutineScope {
             members.map { session ->
                 async {
@@ -128,6 +116,8 @@ private fun mergeHoldings(accounts: List<Pair<Session, List<Holding>>>): List<Ho
                 profitRate = if (invested > 0) profit / invested * 100 else 0.0,
                 valueKrw = rows.sumOf { it.valueKrw },
                 lot = "",
+                // 증권사마다 나누는 기준이 달라도 한 줄이므로 한 곳에만 보여준다.
+                group = rows.firstOrNull { it.group != it.market }?.group ?: first.group,
                 accounts = rows.flatMap { it.accounts }.distinct(),
             )
         }

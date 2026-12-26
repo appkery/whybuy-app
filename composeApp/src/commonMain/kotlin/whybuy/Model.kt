@@ -7,10 +7,6 @@ enum class Market(val label: String, val title: String, val currency: String, va
     KR("국내", "국내 주식", "KRW", "주"),
     US("미국", "미국 주식", "USD", "주"),
     CRYPTO("코인", "코인", "KRW", "개"),
-    PENSION("퇴직연금", "퇴직연금", "KRW", "");
-
-    /** 직접 적는 퇴직연금에는 거래 내역이 없다. */
-    val hasTrades get() = this != PENSION
 }
 
 data class Holding(
@@ -30,8 +26,14 @@ data class Holding(
     val accounts: List<Session> = emptyList(),
     /** 직접 적은 금액이면 확인한 날. 조회한 금액이면 null이다. */
     val asOf: LocalDate? = null,
+    /** 어느 시장 목록에 보여줄지. 국내에 상장된 미국 ETF는 원화로 거래하지만 미국 주식에 보여준다. */
+    val group: Market = market,
 ) {
-    val stockKey get() = stockKey(market, symbol)
+    /** 직접 적은 IRP 상품. 수량과 단가가 없고, 미국 시장이라도 금액이 원화다. */
+    val manual get() = asOf != null
+    val currency get() = if (manual) "KRW" else market.currency
+    /** IRP 상품은 시장을 바꿔도, 퇴직연금을 따로 보여주던 버전에서 적은 이유도 이어지도록 시장과 무관한 키를 쓴다. */
+    val stockKey get() = if (manual) "stock:PENSION:$symbol" else stockKey(market, symbol)
     val rowKey get() = "$stockKey:$lot"
     /** 입금받은 코인은 산 가격을 알 수 없다. */
     val unknownCost get() = market == Market.CRYPTO && averagePrice <= 0
@@ -41,8 +43,8 @@ data class Holding(
 enum class HoldingColumn(private val label: String) {
     NAME("종목"), QUANTITY("수량"), VALUE("평가금액"), RATE("수익률");
 
-    /** 퇴직연금은 수량 대신 매입금액을 보여준다. */
-    fun label(market: Market) = if (this == QUANTITY && market == Market.PENSION) "매입금액" else label
+    /** 직접 적은 상품만 있으면([manual]) 수량 대신 매입금액을 보여준다. */
+    fun label(manual: Boolean) = if (this == QUANTITY && manual) "매입금액" else label
 }
 
 data class HoldingSort(val column: HoldingColumn, val descending: Boolean) {
@@ -51,8 +53,11 @@ data class HoldingSort(val column: HoldingColumn, val descending: Boolean) {
             if (descending) sortedByDescending(key) else sortedBy(key)
         return when (column) {
             HoldingColumn.NAME -> holdings.by { it.name }
-            HoldingColumn.QUANTITY -> holdings.by { if (it.market == Market.PENSION) it.averagePrice * it.quantity else it.quantity }
-            HoldingColumn.VALUE -> holdings.by { it.value }
+            // 직접 적은 상품은 수량이 없어 맨 아래에 두고 매입금액으로 견준다.
+            HoldingColumn.QUANTITY -> holdings.partition { !it.manual }
+                .let { (counted, manual) -> counted.by { it.quantity } + manual.by { it.averagePrice * it.quantity } }
+            // 미국 주식에는 달러와 원화 금액이 섞일 수 있어 원화로 견준다.
+            HoldingColumn.VALUE -> holdings.by { it.valueKrw }
             // 수익률을 모르는 종목은 어느 방향으로 정렬해도 맨 아래에 둔다.
             HoldingColumn.RATE -> holdings.partition { !it.unknownCost }.let { (known, unknown) -> known.by { it.profitRate } + unknown }
         }
@@ -97,15 +102,6 @@ data class CryptoAccount(
     val missing: List<String> = emptyList(),
 )
 
-/** 직접 적은 퇴직연금의 합계. */
-data class PensionBalance(
-    val invested: Double,
-    val value: Double,
-    val profit: Double,
-    val holdings: List<Holding>,
-    val missing: List<String> = emptyList(),
-)
-
 enum class TradeSide(val label: String) { BUY("매수"), SELL("매도"), OTHER("기타") }
 
 data class Trade(
@@ -125,6 +121,8 @@ data class Trade(
     val account: Session? = null,
     /** 코인은 BTC나 USDT로도 사고판다. */
     val currency: String = market.currency,
+    /** 어느 시장 목록에 보여줄지. [Holding.group]과 같다. */
+    val group: Market = market,
 ) {
     val stockKey get() = stockKey(market, symbol)
     val key get() = "$market:$date:$number"
@@ -206,7 +204,6 @@ interface AccountSource {
     suspend fun domestic(): DomesticAccount
     suspend fun overseas(): OverseasAccount
     suspend fun crypto(): CryptoAccount = error("코인을 지원하지 않는 계좌입니다.")
-    suspend fun pension(): PensionBalance = error("퇴직연금을 지원하지 않는 계좌입니다.")
     suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage
 }
 

@@ -49,6 +49,13 @@ data class Session(
     val sample get() = credentials == null && pension == null && !combined
     val broker get() = credentials?.broker
     val markets get() = source.markets
+    /** 거래 내역을 조회할 시장. 직접 적은 IRP에는 거래 내역이 없다. */
+    val tradeMarkets: List<Market>
+        get() = when {
+            pension != null -> emptyList()
+            combined -> markets.filter { market -> members.any { market in it.tradeMarkets } }
+            else -> markets
+        }
     val maskedNumber: String
         get() {
             if (broker == Broker.UPBIT || pension != null) return ""
@@ -104,7 +111,6 @@ class AppState(
     var domestic by mutableStateOf<Load<DomesticAccount>?>(null); private set
     var overseas by mutableStateOf<Load<OverseasAccount>?>(null); private set
     var crypto by mutableStateOf<Load<CryptoAccount>?>(null); private set
-    var pension by mutableStateOf<Load<PensionBalance>?>(null); private set
     var trades by mutableStateOf<Map<Market, Load<TradePage>>>(emptyMap()); private set
     var period by mutableStateOf(Period.MONTH); private set
     var tab by mutableStateOf(Tab.HOLDINGS); private set
@@ -120,7 +126,7 @@ class AppState(
     val persistentKeys get() = credentialStore.persistent
     val refreshing
         get() = domestic is Load.Loading || overseas is Load.Loading || crypto is Load.Loading ||
-            pension is Load.Loading || trades.values.any { it is Load.Loading }
+            trades.values.any { it is Load.Loading }
 
     private val accountsLock = Mutex()
     private var accountsLoaded = false
@@ -344,12 +350,10 @@ class AppState(
         domestic = loading(Market.KR)
         overseas = loading(Market.US)
         crypto = loading(Market.CRYPTO)
-        pension = loading(Market.PENSION)
         accountJob = scope.launch {
             if (domestic != null) domestic = load { source.domestic() }
             if (overseas != null) overseas = load { source.overseas() }
             if (crypto != null) crypto = load { source.crypto() }
-            if (pension != null) pension = load { source.pension() }
         }
         loadTrades()
     }
@@ -385,9 +389,10 @@ class AppState(
     }
 
     private fun loadTrades() {
-        val source = session?.source ?: return
+        val session = session ?: return
+        val source = session.source
         tradesJob?.cancel()
-        val markets = source.markets.filter { it.hasTrades }
+        val markets = session.tradeMarkets
         trades = markets.associateWith { Load.Loading }
         val to = today()
         val from = to.minus(period.length)
@@ -400,7 +405,7 @@ class AppState(
     }
 
     fun target(holding: Holding) =
-        MemoTarget(holding.stockKey, holding.stockKey, holding.name, "${holding.market.label} · ${holding.caption}")
+        MemoTarget(holding.stockKey, holding.stockKey, holding.name, "${holding.group.label} · ${holding.caption}")
 
     fun target(trade: Trade) = MemoTarget(
         // 거래번호는 계좌마다 다시 시작하므로 계좌를 구분하는 값을 함께 넣는다.

@@ -109,7 +109,7 @@ class LsAccountSource(
         val stockClass = when (market) {
             Market.KR -> "01"
             Market.US -> "05"
-            Market.CRYPTO, Market.PENSION -> return TradePage(emptyList(), truncated = false)
+            Market.CRYPTO -> return TradePage(emptyList(), truncated = false)
         }
         val pages = client.fetch(
             LsReadApi.TRADES,

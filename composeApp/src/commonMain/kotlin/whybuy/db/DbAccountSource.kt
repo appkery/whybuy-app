@@ -102,7 +102,7 @@ class DbAccountSource(private val client: DbClient) : AccountSource {
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage = when (market) {
         Market.KR -> domesticTrades(from, to)
         Market.US -> overseasTrades(from, to)
-        Market.CRYPTO, Market.PENSION -> TradePage(emptyList(), truncated = false)
+        Market.CRYPTO -> TradePage(emptyList(), truncated = false)
     }
 
     /** 한 번에 12개월까지만 조회할 수 있어 6개월씩 나눈다. */

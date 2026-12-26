@@ -14,6 +14,7 @@ import whybuy.OverseasAccount
 import whybuy.Trade
 import whybuy.TradePage
 import whybuy.TradeSide
+import whybuy.guessMarket
 import whybuy.number
 import whybuy.text
 
@@ -46,14 +47,15 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
                     profitRate = row.number("prft_rt"),
                     valueKrw = row.number("evlt_amt"),
                     lot = "$index",
+                    group = guessMarket(row.text("stk_nm")),
                 )
             },
         )
     }
 
     override suspend fun overseas(): OverseasAccount {
-        val balance = client.fetch(ReadApi.US_BALANCE, mapOf("stex_tp" to "", "stk_cd" to ""))
-        val deposit = client.fetch(ReadApi.US_DEPOSIT, mapOf("cmsn_incl_tp" to "", "exrt_tp" to ""))
+        val balance = fetchUs(ReadApi.US_BALANCE, mapOf("stex_tp" to "", "stk_cd" to ""))
+        val deposit = fetchUs(ReadApi.US_DEPOSIT, mapOf("cmsn_incl_tp" to "", "exrt_tp" to ""))
         val summary = balance.first
         return OverseasAccount(
             cash = deposit.rows("result_list")
@@ -93,19 +95,27 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
                     "frgn_stex_code" to "", "dmst_stex_tp" to "%", "qry_sort_tp" to "1",
                 ),
             )
-            Market.US -> client.fetch(
+            Market.US -> fetchUs(
                 ReadApi.US_TRANSACTIONS,
                 // 명세에는 krw_repl_skip_yn이 선택값이지만 비워 보내면 1511 오류가 난다. N은 제외하지 않음.
                 range + mapOf("stex_tp" to "", "stk_cd" to "", "krw_repl_skip_yn" to "N"),
             )
-            Market.CRYPTO, Market.PENSION -> return TradePage(emptyList(), truncated = false)
+            Market.CRYPTO -> return TradePage(emptyList(), truncated = false)
         }
         val trades = when (market) {
             Market.KR -> pages.rows("trst_ovrl_trde_prps_array").map(::domesticTrade)
             Market.US -> pages.rows("result_list").map(::overseasTrade)
-            Market.CRYPTO, Market.PENSION -> emptyList()
+            Market.CRYPTO -> emptyList()
         }
         return TradePage(trades, pages.truncated)
+    }
+
+    /** 508540은 사용자가 볼 필요가 없다고 한 오류다. 미국 주식이 없는 계좌처럼 빈 결과로 바꾼다. */
+    private suspend fun fetchUs(api: ReadApi, body: Map<String, String>): Pages = try {
+        client.fetch(api, body)
+    } catch (e: KiwoomException) {
+        if (e.code != US_IGNORED && "$US_IGNORED" !in e.message.orEmpty()) throw e
+        Pages(listOf(JsonObject(emptyMap())), truncated = false)
     }
 
     private fun domesticTrade(row: JsonObject) = Trade(
@@ -121,6 +131,7 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
         price = row.number("trde_unit"),
         amount = row.number("trde_amt"),
         cost = row.number("cmsn") + row.number("trde_agri_tax"),
+        group = guessMarket(row.text("stk_nm")),
     )
 
     private fun overseasTrade(row: JsonObject) = Trade(
@@ -148,4 +159,6 @@ class KiwoomAccountSource(private val client: KiwoomClient) : AccountSource {
         if (raw.length == 7 && raw.first() in "AJQ") raw.drop(1) else raw
 
     private fun LocalDate.compact() = toString().replace("-", "")
+
+    private companion object { const val US_IGNORED = 508540 }
 }

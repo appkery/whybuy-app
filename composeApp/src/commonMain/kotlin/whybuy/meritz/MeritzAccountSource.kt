@@ -91,7 +91,7 @@ class MeritzAccountSource(private val client: MeritzClient) : AccountSource {
     override suspend fun trades(market: Market, from: LocalDate, to: LocalDate): TradePage = when (market) {
         Market.KR -> domesticTrades(from, to)
         Market.US -> overseasTrades(from, to)
-        Market.CRYPTO, Market.PENSION -> TradePage(emptyList(), truncated = false)
+        Market.CRYPTO -> TradePage(emptyList(), truncated = false)
     }
 
     /** 국내 주문 내역은 하루씩만 조회할 수 있어, 기간으로 조회되는 계좌 거래 내역을 쓴다. */
