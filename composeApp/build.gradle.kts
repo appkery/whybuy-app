@@ -30,6 +30,7 @@ kotlin {
             implementation(compose.desktop.currentOs)
             implementation(libs.ktor.client.java)
             implementation(libs.coroutines.swing)
+            implementation(libs.jna)
         }
     }
 }
@@ -37,13 +38,25 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "whybuy.MainKt"
+        // 실행 중인 앱에 다른 프로세스가 자바 디버거를 붙여 키를 꺼내지 못하게 한다.
+        jvmArgs("-XX:+DisableAttachMechanism")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "WhyBuy"
             packageVersion = "1.0.0"
             // jdk.crypto.ec가 빠지면 묶은 앱에서만 HTTPS 연결이 실패할 수 있다.
             modules("java.net.http", "jdk.crypto.ec")
-            macOS { bundleID = "app.whybuy.desktop" }
+            macOS {
+                bundleID = "app.whybuy.desktop"
+                // 배포할 때는 -Pwhybuy.signIdentity="Developer ID Application: ..."로 서명한다.
+                // 서명이 있어야 업데이트한 앱도 같은 앱으로 인정되어 키체인을 묻지 않고 읽는다.
+                providers.gradleProperty("whybuy.signIdentity").orNull?.let {
+                    signing {
+                        sign.set(true)
+                        identity.set(it)
+                    }
+                }
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
 import whybuy.ui.App
 
@@ -38,6 +39,27 @@ class DesktopTest {
             assertEquals(first, store.load())
             store.save(first.copy(server = Server.REAL))
             assertEquals(Server.REAL, store.load()?.server)
+        } finally {
+            store.clear()
+        }
+        assertNull(store.load())
+    }
+
+    @Test
+    fun movesKeySavedByOldVersion() = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Mac")) return@runBlocking
+        val id = UUID.randomUUID()
+        val old = LegacyKeychainItem("app.whybuy.test.old.$id")
+        val key = Credentials(Server.MOCK, "test-app-key", "test-secret")
+        ProcessBuilder(
+            "/usr/bin/security", "add-generic-password", "-s", "app.whybuy.test.old.$id",
+            "-a", MacKeychainStore.ACCOUNT, "-w", Json.encodeToString(key),
+        ).start().waitFor()
+        val store = MacKeychainStore("app.whybuy.test.new.$id", old)
+        try {
+            assertEquals(key, store.load())
+            assertNull(old.read())
+            assertEquals(key, MacKeychainStore("app.whybuy.test.new.$id").load())
         } finally {
             store.clear()
         }

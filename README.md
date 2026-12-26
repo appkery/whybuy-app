@@ -33,9 +33,26 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 
 | 데이터 | 위치 |
 | --- | --- |
-| App Key, Secret Key | macOS 키체인 (`app.whybuy.desktop.kiwoom`). 다른 운영체제에서는 저장하지 않음 |
+| App Key, Secret Key | macOS 키체인. 배포한 앱은 `app.whybuy.desktop.credentials`, 개발 실행은 끝에 `.dev`가 붙음. 다른 운영체제에서는 저장하지 않음 |
 | 접근토큰, 잔고, 거래 내역 | 메모리에만 두고 앱을 닫으면 사라짐 |
 | 메모 | `~/Library/Application Support/WhyBuy/memos.json` (암호화하지 않음) |
+
+### 키 보호 범위
+
+키체인 항목은 WhyBuy만 묻지 않고 읽을 수 있습니다. 다른 프로그램이 읽으려 하면 macOS가 사용자에게 허용 여부를 묻습니다.
+
+- 개발 실행(`run`)은 공용 `java`로 돌아가므로 같은 `java`를 쓰는 다른 프로그램도 읽을 수 있습니다. 배포한 앱과 항목을 나눈 이유입니다.
+- 이미 이 Mac 계정에서 실행 중인 악성 프로그램까지 막지는 못합니다. `JAVA_TOOL_OPTIONS`로 앱 안에 코드를 넣거나 입력을 가로챌 수 있습니다.
+
+## 배포
+
+Apple Developer ID 인증서로 서명해야 합니다. 서명하지 않으면 앱을 업데이트할 때마다 키체인 허용을 다시 묻습니다.
+
+```bash
+./gradlew :composeApp:packageDmg -Pwhybuy.signIdentity="Developer ID Application: 이름 (팀 ID)"
+```
+
+다른 사람에게 배포하려면 Apple 공증(notarization)도 필요하며, 아직 설정하지 않았습니다.
 
 ## 사용하는 키움 API
 

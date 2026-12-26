@@ -3,13 +3,10 @@ package whybuy
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 private val osName = System.getProperty("os.name").orEmpty()
@@ -23,8 +20,18 @@ fun appDataDirectory(): Path {
     }
 }
 
-fun defaultCredentialStore(): CredentialStore =
-    if (osName.startsWith("Mac")) MacKeychainStore() else SessionCredentialStore()
+/**
+ * 개발 중에는 공용 java 실행 파일로 돌아가므로 다른 자바 프로그램도 같은 앱으로 취급된다.
+ * 배포한 앱의 키와 섞이지 않게 항목을 나눈다.
+ */
+fun defaultCredentialStore(): CredentialStore {
+    if (!osName.startsWith("Mac")) return SessionCredentialStore()
+    val packaged = System.getProperty("jpackage.app-path") != null
+    return MacKeychainStore(
+        service = if (packaged) "app.whybuy.desktop.credentials" else "app.whybuy.desktop.credentials.dev",
+        legacy = LegacyKeychainItem("app.whybuy.desktop.kiwoom"),
+    )
+}
 
 class FileMemoStore(private val file: Path) : MemoStore {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
@@ -48,54 +55,4 @@ class SessionCredentialStore : CredentialStore {
     override suspend fun load() = credentials
     override suspend fun save(credentials: Credentials) { this.credentials = credentials }
     override suspend fun clear() { credentials = null }
-}
-
-class MacKeychainStore(private val service: String = "app.whybuy.desktop.kiwoom") : CredentialStore {
-    override val persistent = true
-
-    override suspend fun load(): Credentials? {
-        val result = security("find-generic-password", "-s", service, "-a", ACCOUNT, "-w")
-        return when (result.exitCode) {
-            0 -> runCatching { Json.decodeFromString<Credentials>(result.output.trim()) }
-                .getOrElse { error("키체인에 저장된 키를 읽지 못했습니다. 키를 다시 입력하세요.") }
-            NOT_FOUND -> null
-            else -> error("macOS 키체인을 열지 못했습니다. (코드 ${result.exitCode})")
-        }
-    }
-
-    override suspend fun save(credentials: Credentials) {
-        // 인자로 넘기면 다른 프로세스가 ps로 볼 수 있으므로, 비밀 값은 표준 입력으로만 전달한다.
-        val secret = Json.encodeToString(credentials).encodeToByteArray().toHexString()
-        security("-i", input = "add-generic-password -U -s $service -a $ACCOUNT -X $secret\n")
-        // 대화형 모드는 실패해도 종료 코드가 0일 수 있어 다시 읽어 확인한다.
-        check(load() == credentials) { "키를 macOS 키체인에 저장하지 못했습니다." }
-    }
-
-    override suspend fun clear() {
-        val result = security("delete-generic-password", "-s", service, "-a", ACCOUNT)
-        check(result.exitCode == 0 || result.exitCode == NOT_FOUND) {
-            "키체인에서 키를 지우지 못했습니다. (코드 ${result.exitCode})"
-        }
-    }
-
-    private class Output(val exitCode: Int, val output: String)
-
-    private suspend fun security(vararg arguments: String, input: String = ""): Output =
-        withContext(Dispatchers.IO) {
-            val process = ProcessBuilder("/usr/bin/security", *arguments)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-            process.outputStream.use { it.write(input.encodeToByteArray()) }
-            val output = process.inputStream.bufferedReader().readText()
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                error("macOS 키체인이 응답하지 않습니다.")
-            }
-            Output(process.exitValue(), output)
-        }
-
-    private companion object {
-        const val ACCOUNT = "default"
-        const val NOT_FOUND = 44
-    }
 }
