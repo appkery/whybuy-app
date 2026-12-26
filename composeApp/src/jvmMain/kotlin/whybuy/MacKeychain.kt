@@ -16,7 +16,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /**
  * macOS 키체인에 키를 보관한다.
  *
- * `security` 명령을 거치지 않고 이 프로세스가 직접 항목을 만든다. 그래야 macOS가 만든 앱(WhyBuy)만
+ * `security` 명령을 거치지 않고 이 프로세스가 직접 항목을 만든다. 그래야 macOS가 만든 앱(왜샀지)만
  * 묻지 않고 읽게 하고, 다른 프로그램이 읽으려 하면 사용자에게 허용 여부를 묻는다.
  */
 class MacKeychainStore(

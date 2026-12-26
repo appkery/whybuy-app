@@ -22,15 +22,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import whybuy.AppLock
 import whybuy.AppState
 import whybuy.Broker
 import whybuy.Credentials
 import whybuy.Server
 
 @Composable
-fun App(state: AppState) = WhyBuyTheme {
+fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
     Surface(Modifier.fillMaxSize(), color = Palette.background) {
         when {
+            lock?.locked == true -> LockScreen(lock)
             state.starting ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -39,7 +41,7 @@ fun App(state: AppState) = WhyBuyTheme {
                     }
                 }
             state.session == null || state.adding -> ConnectScreen(state)
-            else -> AccountScreen(state)
+            else -> AccountScreen(state, lock)
         }
     }
 }
@@ -56,7 +58,7 @@ private fun ConnectScreen(state: AppState) {
 
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 440.dp).padding(vertical = 56.dp, horizontal = 24.dp)) {
-            Text(if (state.adding) "계좌 추가" else "그때, 왜 샀나요?", style = ThesisType.title)
+            Text(if (state.adding) "계좌 추가" else "오늘, 왜 샀나요?", style = ThesisType.title)
             Text(
                 if (state.adding) "키는 계좌마다 다릅니다. 추가할 계좌로 발급받은 키를 입력하세요."
                 else "증권 계좌를 불러오고, 종목마다 산 이유를 적어두세요.",
