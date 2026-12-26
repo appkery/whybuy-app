@@ -259,6 +259,15 @@ class DesktopTest {
                 }
             },
             { today },
+            screenshotReader = object : ScreenshotReader {
+                override suspend fun read() = listOf(
+                    listOf(
+                        TextBox("정기예금 1년", 0.05, 0.10, 0.40, 0.12), TextBox("10,300,000원", 0.70, 0.10, 0.95, 0.12),
+                        TextBox("+300,000원 (3.00%)", 0.60, 0.13, 0.95, 0.15),
+                        TextBox("현금성자산", 0.05, 0.20, 0.40, 0.22), TextBox("120,000원", 0.70, 0.20, 0.95, 0.22),
+                    ),
+                )
+            },
         )
         state.start()
         render("connect-irp", state, click = Offset(440f, 279f))
@@ -279,6 +288,7 @@ class DesktopTest {
         render("irp-delete", state, click = Offset(1140f, 28f))
         state.startEditing()
         render("irp-edit", state)
+        render("irp-screenshot", state, click = Offset(590f, 209f))
         state.cancelEditing()
         state.showCombined()
         render("combined-irp", state)

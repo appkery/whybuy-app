@@ -19,18 +19,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import whybuy.AppState
+import whybuy.FoundProduct
 import whybuy.PensionAccount
 import whybuy.PensionProduct
+import whybuy.PensionScreenshot
+import whybuy.ScreenshotReader
 import whybuy.Session
 import whybuy.formatNumber
 import whybuy.newPensionProductId
 import whybuy.parseDate
+import whybuy.parsePensionScreenshots
 import whybuy.parseWon
+import whybuy.productNameKey
 
 @Composable
 fun PensionEditScreen(state: AppState, session: Session) =
@@ -46,7 +54,7 @@ fun PensionEditScreen(state: AppState, session: Session) =
         }
     }
 
-private data class ProductDraft(
+internal data class ProductDraft(
     val id: String = newPensionProductId(),
     val name: String = "",
     val invested: String = "",
@@ -57,6 +65,64 @@ private data class ProductDraft(
             id, name.trim().ifEmpty { return null }, parseWon(invested) ?: return null, parseWon(value) ?: return null,
         )
     }
+}
+
+/**
+ * 스크린샷에서 찾은 상품을 적던 내용에 채운다. 이름이 같은 상품은 [ProductDraft.id]를 지켜 적어 둔 이유가 이어지게 한다.
+ * 읽지 못한 금액은 옛 금액이 새 금액처럼 보이지 않도록 비워 둔다.
+ */
+internal fun fillProducts(drafts: List<ProductDraft>, found: List<FoundProduct>): List<ProductDraft> {
+    val filled = drafts.filterNot { it.name.isBlank() && it.invested.isBlank() && it.value.isBlank() }.toMutableList()
+    val used = mutableSetOf<String>()
+    found.forEach { product ->
+        val invested = product.invested?.let { formatNumber(it.toDouble()) }.orEmpty()
+        val value = product.value?.let { formatNumber(it.toDouble()) }.orEmpty()
+        val index = filled.indexOfFirst { it.id !in used && productNameKey(it.name) == productNameKey(product.name) }
+        val draft = if (index >= 0) filled[index].copy(invested = invested, value = value)
+        else ProductDraft(name = product.name, invested = invested, value = value)
+        used += draft.id
+        if (index >= 0) filled[index] = draft else filled += draft
+    }
+    return filled
+}
+
+@Composable
+private fun ScreenshotImport(reader: ScreenshotReader, onRead: (PensionScreenshot) -> String) {
+    val scope = rememberCoroutineScope()
+    var reading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+
+    OutlineButton(
+        if (reading) "읽는 중…" else "스크린샷에서 채우기",
+        onClick = {
+            reading = true
+            scope.launch {
+                try {
+                    reader.read()?.let {
+                        val result = parsePensionScreenshots(it)
+                        failed = result.products.isEmpty()
+                        message = if (failed) "상품과 금액을 찾지 못했습니다. 상품별 금액이 보이는 화면인지 확인하거나 직접 적으세요."
+                        else onRead(result)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed = true
+                    message = e.message ?: "스크린샷을 읽지 못했습니다."
+                } finally {
+                    reading = false
+                }
+            }
+        },
+        Modifier.fillMaxWidth(),
+        enabled = !reading,
+    )
+    Text(
+        message ?: "은행 앱의 보유 상품 화면을 고르세요. 여러 장도 됩니다. 이미지는 이 컴퓨터에서만 읽고 저장하지 않습니다.",
+        color = if (failed) MaterialTheme.colorScheme.error else Palette.muted,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 /** IRP를 직접 적는 칸. [original]이 있으면 그 IRP를 고친다. */
@@ -77,6 +143,20 @@ fun PensionForm(state: AppState, original: Session?, cancelLabel: String, onCanc
     else PensionAccount(institution.trim(), date, complete)
 
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        state.screenshotReader?.let { reader ->
+            ScreenshotImport(reader) { read ->
+                val filled = fillProducts(products, read.products)
+                products.clear()
+                products.addAll(filled)
+                read.asOf?.takeIf { it <= state.currentDate }?.let { asOf = it.toString() }
+                val untouched = filled.size - read.products.size
+                buildString {
+                    append("상품 ${read.products.size}개를 채웠습니다. 잘못 읽을 수 있으니 저장하기 전에 금액을 확인하세요.")
+                    if (read.products.any { it.invested == null || it.value == null }) append(" 읽지 못한 금액은 비워 두었습니다.")
+                    if (untouched > 0) append(" 스크린샷에 없는 상품 ${untouched}개는 그대로입니다.")
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field("은행·증권사", institution, { institution = it }, Modifier.weight(1f), placeholder = "우리은행")
             Field("기준일", asOf, { asOf = it }, Modifier.weight(1f), placeholder = "2026-01-31")
