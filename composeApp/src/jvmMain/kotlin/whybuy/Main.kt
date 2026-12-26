@@ -41,6 +41,7 @@ fun main() {
                         Broker.KIS -> KisAccountSource(KisClient(http, it, kisTokens))
                     }
                 },
+                webUrl = System.getenv("WHYBUY_WEB_URL") ?: WEB_URL,
             )
         }
         LaunchedEffect(Unit) { state.start() }

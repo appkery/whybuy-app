@@ -1,0 +1,74 @@
+package whybuy
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+
+class WebJournalTest {
+    private val trade = Trade(
+        Market.KR, "20261222", "1", "005930", "삼성전자", TradeSide.BUY, "매수",
+        quantity = 20.0, price = 79_800.0, amount = 1_596_000.0, cost = null,
+    )
+
+    /** whybuy-web의 draft.test.ts가 같은 주소를 읽는다. */
+    @Test
+    fun buildsLinkTheWebCanRead() = assertEquals(
+        "https://example.test/import#market=KR&symbol=005930&stockName=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90" +
+            "&tradedOn=2026-12-22&price=79800&quantity=20&thesis=A%26B%20%2B%20100%25%0A%EB%91%98%EC%A7%B8%20%EC%A4%84",
+        journalLink("https://example.test", trade, " A&B + 100%\n둘째 줄\n"),
+    )
+
+    @Test
+    fun keepsDecimalsAndKnownCost() {
+        val link = journalLink("", trade.copy(market = Market.US, quantity = 0.123456, price = 226.3, cost = 0.0), "")
+        assertTrue("price=226.3&quantity=0.123456&fee=0" in link, link)
+        assertFalse("thesis" in link)
+    }
+
+    private fun TestScope.state() = AppState(
+        this, SessionCredentialStore(),
+        object : MemoStore {
+            override fun load() = emptyList<Memo>()
+            override fun save(memos: List<Memo>) = Unit
+        },
+        { SampleAccountSource(LocalDate(2026, 12, 26)) }, { LocalDate(2026, 12, 26) },
+    )
+
+    private fun connected(server: Server, check: (AppState) -> Unit) = runTest {
+        val state = state()
+        state.connect(Credentials(server, "key", "secret"))
+        advanceUntilIdle()
+        check(state)
+    }
+
+    @Test
+    fun offersLinkOnlyForRealPurchases() {
+        connected(Server.REAL) { state ->
+            val trades = state.trades.getValue(Market.KR).valueOrNull!!.trades
+            val sell = trades.first { it.side == TradeSide.SELL }
+            assertTrue(state.journalLink(state.target(trades.first()))!!.startsWith("$WEB_URL/import#"))
+            assertNull(state.journalLink(state.target(sell)))
+            assertNull(state.journalLink(state.target(trades.first().copy(price = 0.0))))
+            assertNull(state.journalLink(state.target(state.domestic.valueOrNull!!.holdings.first())))
+        }
+        connected(Server.MOCK) { state ->
+            assertNull(state.journalLink(state.target(state.trades.getValue(Market.KR).valueOrNull!!.trades.first())))
+        }
+    }
+
+    @Test
+    fun usesStockReasonWhenTradeHasNone() = connected(Server.REAL) { state ->
+        val holding = state.domestic.valueOrNull!!.holdings.first()
+        val target = state.target(state.trades.getValue(Market.KR).valueOrNull!!.trades.first())
+        state.editMemo(state.target(holding), "stock")
+        assertTrue(state.journalLink(target)!!.endsWith("&thesis=stock"))
+        state.editMemo(target, "trade")
+        assertTrue(state.journalLink(target)!!.endsWith("&thesis=trade"))
+    }
+}

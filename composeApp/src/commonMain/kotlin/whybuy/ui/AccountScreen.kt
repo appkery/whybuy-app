@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -364,10 +365,30 @@ private fun MemoPanel(state: AppState) = Column(
             color = Palette.muted,
             style = MaterialTheme.typography.bodySmall,
         )
+        state.journalLink(target)?.let { WriteOnWeb(it) }
         if (target.key != target.stockKey) RelatedMemo("이 종목을 산 이유", state.memoText(target.stockKey))
         else state.tradeMemos(target.stockKey).forEach { RelatedMemo(it.title, it.text) }
     }
     state.memoError?.let { Text(it, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun WriteOnWeb(link: String) {
+    val browser = LocalUriHandler.current
+    var failed by remember(link) { mutableStateOf(false) }
+    OutlineButton(
+        "웹에 일지 쓰기",
+        onClick = { failed = runCatching { browser.openUri(link) }.isFailure },
+        modifier = Modifier.padding(top = 20.dp).fillMaxWidth(),
+        height = 40.dp,
+    )
+    Text(
+        if (failed) "브라우저를 열지 못했습니다."
+        else "이 거래와 이유를 채운 화면이 브라우저에서 열립니다. 웹에서 저장해야 올라갑니다.",
+        Modifier.padding(top = 8.dp),
+        color = if (failed) MaterialTheme.colorScheme.error else Palette.muted,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

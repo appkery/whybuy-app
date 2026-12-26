@@ -1,8 +1,11 @@
 package whybuy
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Density
 import java.io.File
 import java.nio.file.Files
@@ -129,13 +132,25 @@ class DesktopTest {
         state.connect(Credentials(Server.REAL, "1234567811", "secret"))
         state.connect(Credentials(Server.REAL, "8765432101", "secret", Broker.KIS, "8765432101"))
         render("accounts", state, click = Offset(200f, 28f))
+        state.show(Tab.TRADES)
+        val trade = state.trades.getValue(Market.KR).valueOrNull!!.trades.first()
+        state.selected = state.target(trade)
+        state.editMemo(state.target(trade), "실적 발표 뒤 조정받아 추가 매수")
+        val opened = mutableListOf<String>()
+        render("write-on-web", state, click = Offset(1010f, 462f), openUri = opened::add)
+        assertEquals(listOf(state.journalLink(state.target(trade))), opened.toList<String?>())
         state.startAdding()
         render("add-account", state)
         render("add-kis-account", state, click = Offset(535f, 276f))
     }
 
-    private fun render(name: String, state: AppState, click: Offset? = null) {
-        val scene = ImageComposeScene(1180, 780, Density(1f)) { App(state) }
+    private fun render(name: String, state: AppState, click: Offset? = null, openUri: (String) -> Unit = {}) {
+        val browser = object : UriHandler {
+            override fun openUri(uri: String) = openUri(uri)
+        }
+        val scene = ImageComposeScene(1180, 780, Density(1f)) {
+            CompositionLocalProvider(LocalUriHandler provides browser) { App(state) }
+        }
         try {
             scene.render(0)
             click?.let {

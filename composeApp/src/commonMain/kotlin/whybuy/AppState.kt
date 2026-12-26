@@ -48,8 +48,14 @@ data class Session(
     fun sameAccount(other: Session) = broker == other.broker && label == other.label && account == other.account
 }
 
-/** 메모를 적을 대상. 종목 전체 또는 거래 한 건. */
-data class MemoTarget(val key: String, val stockKey: String, val title: String, val subtitle: String)
+/** 메모를 적을 대상. 종목 전체 또는 거래 한 건. 종목 전체면 [trade]가 없다. */
+data class MemoTarget(
+    val key: String,
+    val stockKey: String,
+    val title: String,
+    val subtitle: String,
+    val trade: Trade? = null,
+)
 
 class AppState(
     private val scope: CoroutineScope,
@@ -60,6 +66,7 @@ class AppState(
         // 증권사의 조회 기준일은 한국 시간이다.
         Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul")).date
     },
+    private val webUrl: String = WEB_URL,
 ) {
     var accounts by mutableStateOf<List<Session>>(emptyList()); private set
     /** 지금 보고 있는 계좌. */
@@ -265,6 +272,7 @@ class AppState(
         stockKey = trade.stockKey,
         title = trade.name,
         subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}주",
+        trade = trade,
     )
 
     private val Session.accountTag: String
@@ -275,6 +283,14 @@ class AppState(
         }
 
     fun memoText(key: String) = memos[key]?.text.orEmpty()
+
+    /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시가 없어 실전투자 거래만 보낸다. */
+    fun journalLink(target: MemoTarget): String? {
+        val trade = target.trade ?: return null
+        if (session?.credentials?.server != Server.REAL || trade.side != TradeSide.BUY) return null
+        if (trade.price <= 0 || trade.quantity <= 0) return null
+        return journalLink(webUrl, trade, memoText(target.key).ifBlank { memoText(target.stockKey) })
+    }
 
     fun tradeMemos(stockKey: String) =
         memos.values.filter { it.stockKey == stockKey && it.key != stockKey }.sortedByDescending { it.title }
