@@ -200,7 +200,7 @@ fun Field(
 }
 
 @Composable
-fun ChevronDown() = Canvas(Modifier.size(16.dp)) {
+fun ChevronDown(modifier: Modifier = Modifier) = Canvas(modifier.size(16.dp)) {
     val u = size.width / 24
     val stroke = 2 * u
     drawLine(Palette.muted, Offset(6 * u, 9 * u), Offset(12 * u, 15 * u), stroke, StrokeCap.Round)
