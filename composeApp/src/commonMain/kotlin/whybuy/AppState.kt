@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -34,7 +36,17 @@ enum class Period(val label: String, val length: DatePeriod) {
 
 enum class Tab(val label: String) { HOLDINGS("보유 종목"), TRADES("거래 내역") }
 
-data class Session(val label: String, val account: String, val source: AccountSource, val sample: Boolean)
+/** 연결한 계좌 하나. [credentials]가 없으면 샘플이다. */
+data class Session(
+    val label: String,
+    val account: String,
+    val source: AccountSource,
+    val credentials: Credentials?,
+) {
+    val sample get() = credentials == null
+    val broker get() = credentials?.broker
+    fun sameAccount(other: Session) = broker == other.broker && label == other.label && account == other.account
+}
 
 /** 메모를 적을 대상. 종목 전체 또는 거래 한 건. */
 data class MemoTarget(val key: String, val stockKey: String, val title: String, val subtitle: String)
@@ -45,11 +57,15 @@ class AppState(
     private val memoStore: MemoStore,
     private val connectSource: (Credentials) -> AccountSource,
     private val today: () -> LocalDate = {
-        // 키움의 조회 기준일은 한국 시간이다.
+        // 증권사의 조회 기준일은 한국 시간이다.
         Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul")).date
     },
 ) {
+    var accounts by mutableStateOf<List<Session>>(emptyList()); private set
+    /** 지금 보고 있는 계좌. */
     var session by mutableStateOf<Session?>(null); private set
+    /** 계좌를 보다가 추가 화면을 연 상태. */
+    var adding by mutableStateOf(false); private set
     var starting by mutableStateOf(true); private set
     var connecting by mutableStateOf(false); private set
     var connectError by mutableStateOf<String?>(null); private set
@@ -68,6 +84,8 @@ class AppState(
     val refreshing
         get() = domestic is Load.Loading || overseas is Load.Loading || trades.values.any { it is Load.Loading }
 
+    private val accountsLock = Mutex()
+    private var accountsLoaded = false
     private var accountJob: Job? = null
     private var tradesJob: Job? = null
     private var memoJob: Job? = null
@@ -75,50 +93,124 @@ class AppState(
 
     fun start() {
         scope.launch {
-            val saved = attempt { credentialStore.load() }
+            attempt { accountsLock.withLock { loadAccounts() } }.onFailure { connectError = it.message }
+            accounts.firstOrNull()?.let(::open)
             starting = false
-            saved.onSuccess { if (it != null) connect(it, remember = false) }
-                .onFailure { connectError = it.message }
         }
     }
 
-    fun connect(credentials: Credentials, remember: Boolean = true) {
+    /** 계좌를 추가하고 연다. 이미 있는 계좌면 키만 새것으로 바꾼다. */
+    fun connect(credentials: Credentials) {
         if (connecting) return
         connecting = true
         connectError = null
         scope.launch {
             attempt {
                 val source = connectSource(credentials)
-                val account = source.accountNumber()
-                if (remember) credentialStore.save(credentials)
-                Session(credentials.server.label, account, source, sample = false)
-            }.onSuccess(::open).onFailure { connectError = it.message }
+                val added = Session(credentials.server.label, source.accountNumber(), source, credentials)
+                updateAccounts { current ->
+                    if (current.any { it.sameAccount(added) }) current.map { if (it.sameAccount(added)) added else it }
+                    else current + added
+                }
+                added
+            }.onSuccess {
+                connectError = null
+                adding = false
+                open(it)
+            }.onFailure { connectError = it.message }
             connecting = false
         }
     }
 
-    fun openSample() = open(Session("샘플", "0000000000", SampleAccountSource(today()), sample = true))
+    fun startAdding() {
+        connectError = null
+        adding = true
+    }
 
-    /** 저장된 키를 지우고 연결 화면으로 돌아간다. 메모는 그대로 둔다. */
+    fun cancelAdding() {
+        if (connecting) return
+        connectError = null
+        adding = false
+    }
+
+    fun switchTo(account: Session) {
+        if (session?.sameAccount(account) != true) open(account)
+    }
+
+    fun openSample() = open(Session("샘플", "0000000000", SampleAccountSource(today()), credentials = null))
+
+    /** 보고 있는 계좌의 키를 지우고 남은 계좌를 연다. 메모는 그대로 둔다. */
     fun disconnect() {
-        val wasSample = session?.sample == true
+        val target = session ?: return
         flushMemos()
+        if (target.sample) return close()
+        connectError = null
+        scope.launch {
+            attempt { updateAccounts { current -> current.filterNot { it.sameAccount(target) } } }
+                .onSuccess {
+                    // 지우는 동안 다른 계좌로 옮겨 갔으면 그 화면을 유지한다.
+                    if (session?.sameAccount(target) == true) accounts.firstOrNull()?.let(::open) ?: close()
+                }
+                .onFailure { connectError = it.message }
+        }
+    }
+
+    /**
+     * 저장된 계좌를 한 번 읽는다. 키체인 접근이 거부되면 다음에 다시 읽는다.
+     * 읽지 못한 채 저장하면 다른 계좌의 키까지 지워지기 때문이다.
+     */
+    private suspend fun loadAccounts() {
+        if (accountsLoaded) return
+        val saved = try {
+            credentialStore.load()
+        } catch (e: CorruptCredentialsException) {
+            accountsLoaded = true
+            throw e
+        }
+        accounts = saved.mapNotNull { (credentials, number) ->
+            val source = connectSource(credentials)
+            val known = if (number.isNotBlank()) number else attempt { source.accountNumber() }
+                .onFailure { connectError = it.message }.getOrNull()
+            known?.let { Session(credentials.server.label, it, source, credentials) }
+        }
+        accountsLoaded = true
+        if (accounts.size == saved.size && saved.any { it.number.isBlank() }) saveAccounts(accounts)
+    }
+
+    private suspend fun updateAccounts(change: (List<Session>) -> List<Session>) = accountsLock.withLock {
+        loadAccounts()
+        val next = change(accounts)
+        saveAccounts(next)
+        accounts = next
+    }
+
+    private suspend fun saveAccounts(list: List<Session>) =
+        credentialStore.save(list.mapNotNull { session -> session.credentials?.let { SavedAccount(it, session.account) } })
+
+    private fun close() {
         accountJob?.cancel()
         tradesJob?.cancel()
         session = null
         selected = null
-        if (!wasSample) scope.launch {
-            attempt { credentialStore.clear() }.onFailure { connectError = it.message }
-        }
     }
 
     private fun open(next: Session) {
+        flushMemos()
+        val previous = session
         session = next
         selected = null
-        tab = Tab.HOLDINGS
+        // 메모는 모든 계좌가 함께 쓰므로 계좌를 바꿀 때는 다시 읽지 않는다.
+        if (previous == null || previous.sample || next.sample) {
+            tab = Tab.HOLDINGS
+            openMemos(next.sample)
+        }
+        refresh()
+    }
+
+    private fun openMemos(sample: Boolean) {
         memoError = null
-        memoWritable = !next.sample
-        memos = if (next.sample) emptyMap() else try {
+        memoWritable = !sample
+        memos = if (sample) emptyMap() else try {
             memoStore.load().associateBy { it.key }
         } catch (e: Exception) {
             // 읽지 못한 파일을 빈 내용으로 덮어쓰지 않는다.
@@ -126,7 +218,6 @@ class AppState(
             memoError = "메모 파일을 읽지 못해 저장을 멈췄습니다. ${e.message.orEmpty()}"
             emptyMap()
         }
-        refresh()
     }
 
     fun refresh() {
@@ -176,7 +267,12 @@ class AppState(
         subtitle = "${formatDate(trade.date)} ${trade.side.label} · ${formatQuantity(trade.quantity)}주",
     )
 
-    private val Session.accountTag get() = "$label:$account".hashCode().toUInt().toString(16)
+    private val Session.accountTag: String
+        get() {
+            // 이미 저장된 메모와 이어지도록 키움은 증권사 이름을 넣지 않던 형식을 유지한다.
+            val prefix = if (broker == Broker.KIS) "KIS:" else ""
+            return "$prefix$label:$account".hashCode().toUInt().toString(16)
+        }
 
     fun memoText(key: String) = memos[key]?.text.orEmpty()
 

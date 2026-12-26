@@ -12,6 +12,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.HttpTimeout
 import java.awt.Dimension
+import whybuy.kis.KisAccountSource
+import whybuy.kis.KisClient
+import whybuy.kis.KisTokens
 import whybuy.kiwoom.KiwoomAccountSource
 import whybuy.kiwoom.KiwoomClient
 import whybuy.ui.App
@@ -24,6 +27,7 @@ fun main() {
             requestTimeoutMillis = 30_000
         }
     }
+    val kisTokens = KisTokens()
     application {
         val scope = rememberCoroutineScope()
         val state = remember {
@@ -31,7 +35,12 @@ fun main() {
                 scope = scope,
                 credentialStore = defaultCredentialStore(),
                 memoStore = FileMemoStore(appDataDirectory().resolve("memos.json")),
-                connectSource = { KiwoomAccountSource(KiwoomClient(http, it)) },
+                connectSource = {
+                    when (it.broker) {
+                        Broker.KIWOOM -> KiwoomAccountSource(KiwoomClient(http, it))
+                        Broker.KIS -> KisAccountSource(KisClient(http, it, kisTokens))
+                    }
+                },
             )
         }
         LaunchedEffect(Unit) { state.start() }

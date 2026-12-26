@@ -15,11 +15,13 @@ private class MemoryMemos(var saved: List<Memo> = emptyList(), val broken: Boole
     override fun save(memos: List<Memo>) { saved = memos }
 }
 
-private class MemoryCredentials(var saved: Credentials? = null) : CredentialStore {
+private class MemoryCredentials(
+    var saved: List<SavedAccount> = emptyList(),
+    var loadError: Exception? = null,
+) : CredentialStore {
     override val persistent = true
-    override suspend fun load() = saved
-    override suspend fun save(credentials: Credentials) { saved = credentials }
-    override suspend fun clear() { saved = null }
+    override suspend fun load() = loadError?.let { throw it } ?: saved
+    override suspend fun save(accounts: List<SavedAccount>) { saved = accounts }
 }
 
 class AppStateTest {
@@ -53,7 +55,7 @@ class AppStateTest {
         state.connect(key)
         advanceUntilIdle()
         assertNull(state.session)
-        assertNull(credentials.saved)
+        assertTrue(credentials.saved.isEmpty())
         assertEquals("키 오류", state.connectError)
     }
 
@@ -69,7 +71,136 @@ class AppStateTest {
         state.disconnect() // 자동 저장 대기 중에 연결을 해제해도 남아야 한다.
         advanceUntilIdle()
         assertEquals("배당을 보고 샀다", memos.saved.single().text)
-        assertNull(credentials.saved)
+        assertTrue(credentials.saved.isEmpty())
+        assertNull(state.session)
+    }
+
+    /** 키 이름을 계좌번호로 쓰는 계좌. "bad"로 시작하면 연결에 실패한다. */
+    private fun TestScope.accounts(credentials: CredentialStore, memos: MemoStore = MemoryMemos()) =
+        AppState(this, credentials, memos, { key ->
+            object : AccountSource by sample {
+                override suspend fun accountNumber() =
+                    if (key.appKey.startsWith("bad")) error("키 오류") else key.appKey
+            }
+        }, { today })
+
+    private fun key(number: String, secret: String = "secret") = Credentials(Server.REAL, number, secret)
+    private fun saved(number: String) = SavedAccount(key(number), number)
+
+    @Test
+    fun addsSwitchesAndRemovesAccounts() = runTest {
+        val credentials = MemoryCredentials()
+        val memos = MemoryMemos()
+        val state = accounts(credentials, memos)
+        state.start()
+        advanceUntilIdle()
+        state.connect(key("1111"))
+        advanceUntilIdle()
+        state.startAdding()
+        state.connect(key("2222"))
+        advanceUntilIdle()
+        assertEquals(false, state.adding)
+        assertEquals("2222", state.session?.account)
+        assertEquals(listOf(saved("1111"), saved("2222")), credentials.saved)
+
+        val holding = state.domestic.valueOrNull!!.holdings.first()
+        val trade = state.trades.getValue(Market.KR).valueOrNull!!.trades.first()
+        val tradeKey = state.target(trade).key
+        state.editMemo(state.target(holding), "이유")
+        state.switchTo(state.accounts.first()) // 자동 저장 대기 중에 계좌를 바꿔도 남아야 한다.
+        advanceUntilIdle()
+        assertEquals("1111", state.session?.account)
+        assertEquals("이유", memos.saved.single().text)
+        assertEquals("이유", state.memoText(holding.stockKey))
+        assertTrue(tradeKey != state.target(trade).key)
+
+        state.disconnect()
+        advanceUntilIdle()
+        assertEquals("2222", state.session?.account)
+        assertEquals(listOf(saved("2222")), credentials.saved)
+    }
+
+    @Test
+    fun failedAdditionKeepsCurrentAccount() = runTest {
+        val credentials = MemoryCredentials(listOf(saved("1111")))
+        val state = accounts(credentials)
+        state.start()
+        advanceUntilIdle()
+        state.startAdding()
+        state.connect(key("bad"))
+        advanceUntilIdle()
+        assertTrue(state.adding)
+        assertEquals("키 오류", state.connectError)
+        state.cancelAdding()
+        assertNull(state.connectError)
+        assertEquals("1111", state.session?.account)
+        assertEquals(listOf(saved("1111")), credentials.saved)
+    }
+
+    @Test
+    fun sameAccountOnlyReplacesKey() = runTest {
+        val credentials = MemoryCredentials(listOf(saved("1111"), saved("2222")))
+        val state = accounts(credentials)
+        state.start()
+        advanceUntilIdle()
+        state.connect(key("1111", "new"))
+        advanceUntilIdle()
+        assertEquals(listOf(SavedAccount(key("1111", "new"), "1111"), saved("2222")), credentials.saved)
+    }
+
+    @Test
+    fun sameNumberAtAnotherBrokerIsAnotherAccount() = runTest {
+        val credentials = MemoryCredentials(listOf(saved("1111")))
+        val state = accounts(credentials)
+        state.start()
+        advanceUntilIdle()
+        val trade = state.trades.getValue(Market.KR).valueOrNull!!.trades.first()
+        val kiwoomKey = state.target(trade).key
+        // 이미 저장된 거래 메모의 키가 바뀌면 메모를 잃는다.
+        assertEquals("trade:${"실전투자:1111".hashCode().toUInt().toString(16)}:${trade.key}", kiwoomKey)
+        state.connect(key("1111").copy(broker = Broker.KIS, account = "1111"))
+        advanceUntilIdle()
+        assertEquals(listOf(Broker.KIWOOM, Broker.KIS), credentials.saved.map { it.credentials.broker })
+        assertTrue(state.target(trade).key != kiwoomKey)
+    }
+
+    @Test
+    fun fillsAccountNumberForKeySavedByOldVersion() = runTest {
+        val credentials = MemoryCredentials(listOf(SavedAccount(key("1111"))))
+        val state = accounts(credentials)
+        state.start()
+        advanceUntilIdle()
+        assertEquals("1111", state.session?.account)
+        assertEquals(listOf(saved("1111")), credentials.saved)
+    }
+
+    @Test
+    fun deniedKeychainIsNotOverwritten() = runTest {
+        val credentials = MemoryCredentials(listOf(saved("1111")), IllegalStateException("접근 거부"))
+        val state = accounts(credentials)
+        state.start()
+        advanceUntilIdle()
+        state.connect(key("2222"))
+        advanceUntilIdle()
+        assertNull(state.session)
+        assertEquals(listOf(saved("1111")), credentials.saved)
+
+        credentials.loadError = null
+        state.connect(key("2222"))
+        advanceUntilIdle()
+        assertEquals(listOf(saved("1111"), saved("2222")), credentials.saved)
+    }
+
+    @Test
+    fun corruptKeychainCanBeReplaced() = runTest {
+        val credentials = MemoryCredentials(loadError = CorruptCredentialsException("깨짐"))
+        val state = accounts(credentials)
+        state.start()
+        advanceUntilIdle()
+        assertEquals("깨짐", state.connectError)
+        state.connect(key("1111"))
+        advanceUntilIdle()
+        assertEquals(listOf(saved("1111")), credentials.saved)
     }
 
     @Test

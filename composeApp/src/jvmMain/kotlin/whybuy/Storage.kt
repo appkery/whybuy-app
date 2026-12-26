@@ -50,9 +50,8 @@ class FileMemoStore(private val file: Path) : MemoStore {
 
 /** 안전한 저장소를 아직 연결하지 않은 운영체제용. 키를 디스크에 남기지 않는다. */
 class SessionCredentialStore : CredentialStore {
-    private var credentials: Credentials? = null
+    private var accounts = emptyList<SavedAccount>()
     override val persistent = false
-    override suspend fun load() = credentials
-    override suspend fun save(credentials: Credentials) { this.credentials = credentials }
-    override suspend fun clear() { credentials = null }
+    override suspend fun load() = accounts
+    override suspend fun save(accounts: List<SavedAccount>) { this.accounts = accounts }
 }

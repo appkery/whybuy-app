@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * macOS 키체인에 키를 보관한다.
@@ -23,39 +25,45 @@ class MacKeychainStore(
 ) : CredentialStore {
     override val persistent = true
 
-    override suspend fun load(): Credentials? = withContext(Dispatchers.IO) {
+    override suspend fun load(): List<SavedAccount> = withContext(Dispatchers.IO) {
         MacKeychain.read(service, ACCOUNT)?.let(::decode) ?: migrate()
     }
 
-    override suspend fun save(credentials: Credentials) = withContext(Dispatchers.IO) {
-        write(credentials)
+    override suspend fun save(accounts: List<SavedAccount>) = withContext(Dispatchers.IO) {
+        write(accounts)
         legacy?.delete()
         Unit
     }
 
-    override suspend fun clear() = withContext(Dispatchers.IO) {
-        MacKeychain.delete(service, ACCOUNT)
-        legacy?.delete()
-        Unit
-    }
-
-    private fun write(credentials: Credentials) {
+    /** 모든 계좌를 한 항목에 담는다. 계좌가 늘어도 macOS가 허용 여부를 한 번만 묻는다. */
+    private fun write(accounts: List<SavedAccount>) {
         // 기존 항목을 고치면 예전 접근 권한이 그대로 남으므로, 지우고 새로 만든다.
+        val previous = MacKeychain.read(service, ACCOUNT)
         MacKeychain.delete(service, ACCOUNT)
-        MacKeychain.add(service, ACCOUNT, Json.encodeToString(credentials).encodeToByteArray())
+        if (accounts.isEmpty()) return
+        try {
+            MacKeychain.add(service, ACCOUNT, Json.encodeToString(accounts).encodeToByteArray())
+        } catch (e: Exception) {
+            // 새 목록을 넣지 못하면 다른 계좌의 키까지 잃지 않도록 되돌린다.
+            previous?.let { runCatching { MacKeychain.add(service, ACCOUNT, it) } }
+            throw e
+        }
     }
 
     /** 예전 버전이 저장한 키를 옮긴다. 새 항목을 만든 뒤에만 예전 항목을 지운다. */
-    private fun migrate(): Credentials? {
-        val credentials = legacy?.read()?.let(::decode) ?: return null
-        write(credentials)
+    private fun migrate(): List<SavedAccount> {
+        val accounts = legacy?.read()?.let(::decode) ?: return emptyList()
+        write(accounts)
         legacy.delete()
-        return credentials
+        return accounts
     }
 
-    private fun decode(bytes: ByteArray): Credentials =
-        runCatching { Json.decodeFromString<Credentials>(bytes.decodeToString().trim()) }
-            .getOrElse { error("키체인에 저장된 키를 읽지 못했습니다. 키를 다시 입력하세요.") }
+    /** 계좌를 하나만 저장하던 버전은 목록이 아니라 키 하나를 그대로 저장했다. */
+    private fun decode(bytes: ByteArray): List<SavedAccount> = runCatching {
+        val json = Json.parseToJsonElement(bytes.decodeToString().trim())
+        if (json is JsonArray) Json.decodeFromJsonElement<List<SavedAccount>>(json)
+        else listOf(SavedAccount(Json.decodeFromJsonElement<Credentials>(json)))
+    }.getOrElse { throw CorruptCredentialsException("키체인에 저장된 키를 읽지 못했습니다. 키를 다시 입력하세요.") }
 
     companion object {
         const val ACCOUNT = "default"

@@ -18,10 +18,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import whybuy.Credentials
+import whybuy.Server
+import whybuy.text
 
-/** 이 앱이 호출할 수 있는 API 전체 목록. 조회 API만 있으며 주문 API는 넣지 않는다. */
+/** 키움에서 호출할 수 있는 API 전체 목록. 조회 API만 있으며 주문 API는 넣지 않는다. */
 enum class ReadApi(val id: String, val path: String) {
     ACCOUNT_NUMBER("ka00001", "/api/dostk/acnt"),
     DOMESTIC_DEPOSIT("kt00001", "/api/dostk/acnt"),
@@ -47,6 +48,10 @@ class KiwoomClient(
 ) {
     private val mutex = Mutex()
     private var token: String? = null
+    private val baseUrl = when (credentials.server) {
+        Server.REAL -> "https://api.kiwoom.com"
+        Server.MOCK -> "https://mockapi.kiwoom.com"
+    }
 
     /** 요청을 한 줄로 세워 유량 제한을 지키고, 연속조회 키를 따라 [maxPages]까지 읽는다. */
     suspend fun fetch(api: ReadApi, body: Map<String, String> = emptyMap(), maxPages: Int = 20): Pages =
@@ -132,7 +137,7 @@ class KiwoomClient(
         val response: HttpResponse
         val text: String
         try {
-            response = http.post(credentials.server.baseUrl + path) {
+            response = http.post(baseUrl + path) {
                 buildMap(headers).forEach { (name, value) -> header(name, value) }
                 setBody(TextContent(payload, ContentType.Application.Json.withCharset(Charsets.UTF_8)))
             }
@@ -166,10 +171,3 @@ class KiwoomClient(
         }
     }
 }
-
-internal fun JsonObject.text(name: String): String =
-    (this[name] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-
-/** "-00000000196888", "56,900", "275.2400", "" 형식을 모두 읽는다. */
-internal fun JsonObject.number(name: String): Double =
-    text(name).replace(",", "").toDoubleOrNull() ?: 0.0

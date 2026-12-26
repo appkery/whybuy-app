@@ -1,6 +1,8 @@
 package whybuy
 
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import java.io.File
 import java.nio.file.Files
@@ -34,15 +36,32 @@ class DesktopTest {
         val store = MacKeychainStore("app.whybuy.test.${UUID.randomUUID()}")
         val first = Credentials(Server.MOCK, "test-app-key", "test \"secret\" ${"x".repeat(200)}")
         try {
-            assertNull(store.load())
-            store.save(first)
-            assertEquals(first, store.load())
-            store.save(first.copy(server = Server.REAL))
-            assertEquals(Server.REAL, store.load()?.server)
+            assertEquals(emptyList(), store.load())
+            val one = listOf(SavedAccount(first, "1111"))
+            store.save(one)
+            assertEquals(one, store.load())
+            val two = one + SavedAccount(first.copy(server = Server.REAL), "2222")
+            store.save(two)
+            assertEquals(two, store.load())
         } finally {
-            store.clear()
+            store.save(emptyList())
         }
-        assertNull(store.load())
+        assertEquals(emptyList(), store.load())
+    }
+
+    @Test
+    fun readsSingleKeyFormat() = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Mac")) return@runBlocking
+        val service = "app.whybuy.test.${UUID.randomUUID()}"
+        val key = Credentials(Server.MOCK, "test-app-key", "test-secret")
+        val store = MacKeychainStore(service)
+        try {
+            val old = """{"server":"MOCK","appKey":"test-app-key","secretKey":"test-secret"}"""
+            MacKeychain.add(service, MacKeychainStore.ACCOUNT, old.encodeToByteArray())
+            assertEquals(listOf(SavedAccount(key)), store.load())
+        } finally {
+            store.save(emptyList())
+        }
     }
 
     @Test
@@ -57,13 +76,13 @@ class DesktopTest {
         ).start().waitFor()
         val store = MacKeychainStore("app.whybuy.test.new.$id", old)
         try {
-            assertEquals(key, store.load())
+            assertEquals(listOf(SavedAccount(key)), store.load())
             assertNull(old.read())
-            assertEquals(key, MacKeychainStore("app.whybuy.test.new.$id").load())
+            assertEquals(listOf(SavedAccount(key)), MacKeychainStore("app.whybuy.test.new.$id").load())
         } finally {
-            store.clear()
+            store.save(emptyList())
         }
-        assertNull(store.load())
+        assertEquals(emptyList(), store.load())
     }
 
     /** 화면이 예외 없이 그려지는지 확인하고, 눈으로 볼 수 있게 build/screens에 남긴다. */
@@ -90,10 +109,41 @@ class DesktopTest {
         render("trades", state)
     }
 
-    private fun render(name: String, state: AppState) {
+    @Test
+    fun rendersAccountMenu() {
+        val memos = object : MemoStore {
+            override fun load() = emptyList<Memo>()
+            override fun save(memos: List<Memo>) = Unit
+        }
+        val today = LocalDate(2026, 12, 26)
+        val state = AppState(
+            CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), memos,
+            { key ->
+                object : AccountSource by SampleAccountSource(today) {
+                    override suspend fun accountNumber() = key.appKey
+                }
+            },
+            { today },
+        )
+        state.start()
+        state.connect(Credentials(Server.REAL, "1234567811", "secret"))
+        state.connect(Credentials(Server.REAL, "8765432101", "secret", Broker.KIS, "8765432101"))
+        render("accounts", state, click = Offset(200f, 28f))
+        state.startAdding()
+        render("add-account", state)
+        render("add-kis-account", state, click = Offset(535f, 276f))
+    }
+
+    private fun render(name: String, state: AppState, click: Offset? = null) {
         val scene = ImageComposeScene(1180, 780, Density(1f)) { App(state) }
         try {
             scene.render(0)
+            click?.let {
+                scene.sendPointerEvent(PointerEventType.Press, it)
+                scene.sendPointerEvent(PointerEventType.Release, it)
+                scene.render(100_000_000)
+                scene.render(500_000_000)
+            }
             val image = scene.render(1_000_000_000)
             File("build/screens").apply { mkdirs() }.resolve("$name.png")
                 .writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)

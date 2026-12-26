@@ -1,6 +1,8 @@
 package whybuy.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,19 +21,29 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import whybuy.*
 
@@ -39,27 +51,21 @@ import whybuy.*
 fun AccountScreen(state: AppState) = Column(Modifier.fillMaxSize()) {
     Header(state)
     HorizontalDivider()
+    state.connectError?.let {
+        Text(it, Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp), color = MaterialTheme.colorScheme.error)
+    }
     Row(Modifier.weight(1f)) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Summary(state)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Tab.entries.forEach {
-                    FilterChip(selected = state.tab == it, onClick = { state.show(it) }, label = { Text(it.label) })
-                }
+                FilterTabs(Tab.entries, state.tab, { it.label }, state::show)
                 Spacer(Modifier.weight(1f))
-                if (state.tab == Tab.TRADES) Period.entries.forEach {
-                    FilterChip(
-                        selected = state.period == it,
-                        onClick = { state.changePeriod(it) },
-                        label = { Text(it.label) },
-                    )
-                }
+                if (state.tab == Tab.TRADES) FilterTabs(Period.entries, state.period, { it.label }, state::changePeriod)
             }
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                 when (state.tab) {
                     Tab.HOLDINGS -> holdings(state)
                     Tab.TRADES -> trades(state)
@@ -76,22 +82,87 @@ fun AccountScreen(state: AppState) = Column(Modifier.fillMaxSize()) {
 private fun Header(state: AppState) {
     val session = state.session ?: return
     Row(
-        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 24.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().height(56.dp).background(Palette.surface).padding(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("WhyBuy", style = MaterialTheme.typography.titleMedium)
         Text(
-            if (session.sample) "샘플 데이터 · 실제 시세가 아닙니다"
-            else "키움증권 ${session.label} · ${maskAccount(session.account)}",
-            Modifier.padding(start = 16.dp),
-            color = Palette.muted,
+            buildAnnotatedString {
+                append("왜")
+                withStyle(SpanStyle(color = Palette.primary)) { append("샀지") }
+            },
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium,
         )
+        if (session.sample) Text(
+            "샘플 데이터 · 실제 시세가 아닙니다",
+            color = Palette.muted,
+            style = MaterialTheme.typography.bodySmall,
+        ) else AccountMenu(state, session)
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = state::refresh, enabled = !state.refreshing) {
-            Text(if (state.refreshing) "불러오는 중" else "새로고침")
-        }
-        TextButton(onClick = state::disconnect) { Text(if (session.sample) "계좌 연결하기" else "연결 해제") }
+        TextLink(if (state.refreshing) "불러오는 중" else "새로고침", state::refresh, enabled = !state.refreshing)
+        if (session.sample) PrimaryButton("계좌 연결하기", state::disconnect)
+        else TextLink("연결 해제", state::disconnect)
     }
+}
+
+@Composable
+private fun AccountMenu(state: AppState, current: Session) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.height(32.dp).clip(Rounded).border(1.dp, Palette.input, Rounded)
+                .clickable(role = Role.DropdownList) { open = true }
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${brokerName(current)} · ${accountNumber(current)}", style = MaterialTheme.typography.bodySmall)
+            ChevronDown()
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = Rounded,
+            border = BorderStroke(1.dp, Palette.line),
+        ) {
+            state.accounts.forEach { account ->
+                DropdownMenuItem(
+                    text = {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            Text(brokerName(account))
+                            Text(
+                                accountNumber(account),
+                                color = Palette.muted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    },
+                    trailingIcon = { if (account.sameAccount(current)) Text("✓") },
+                    onClick = {
+                        open = false
+                        state.switchTo(account)
+                    },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("계좌 추가") },
+                onClick = {
+                    open = false
+                    state.startAdding()
+                },
+            )
+        }
+    }
+}
+
+private fun brokerName(session: Session) = "${session.broker?.label.orEmpty()} ${session.label}"
+
+private fun accountNumber(session: Session): String {
+    // 한국투자증권은 앞 8자리가 같고 끝 2자리(상품 코드)만 다른 계좌를 함께 쓸 수 있다.
+    val product = if (session.broker == Broker.KIS) "-" + session.account.takeLast(2) else ""
+    return maskAccount(session.account) + product
 }
 
 @Composable
@@ -106,7 +177,7 @@ private fun Summary(state: AppState) {
             us != null -> "미국 주식 평가금액"
             else -> "주식 평가금액"
         }
-        Text(label, color = Palette.muted)
+        Text(label, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
         if (kr == null && us == null) {
             Text(if (state.refreshing) "불러오는 중" else "—", style = MaterialTheme.typography.headlineLarge)
             return@Column
@@ -124,7 +195,7 @@ private fun Summary(state: AppState) {
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             kr?.let {
                 Figure("원화 예수금", formatMoney(it.deposit, "KRW"))
                 Figure("D+2 예수금", formatMoney(it.depositD2, "KRW"))
@@ -138,7 +209,7 @@ private fun Summary(state: AppState) {
 @Composable
 private fun Figure(label: String, value: String) = Column {
     Text(label, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-    Text(value, style = MaterialTheme.typography.titleMedium)
+    Text(value, Modifier.padding(top = 2.dp), fontWeight = FontWeight.Medium)
 }
 
 private fun LazyListScope.holdings(state: AppState) {
@@ -163,7 +234,7 @@ private fun <S, T> LazyListScope.section(
     rows: (S) -> List<T>,
     row: @Composable (T) -> Unit,
 ) {
-    item { Text(title, Modifier.padding(top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium) }
+    item { Text(title, Modifier.padding(start = 12.dp, top = 28.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium) }
     when (load) {
         Load.Loading -> item { Note("불러오는 중") }
         is Load.Failed -> item { Note(load.message, MaterialTheme.colorScheme.error) }
@@ -171,13 +242,16 @@ private fun <S, T> LazyListScope.section(
             val items = rows(load.value)
             if (items.isEmpty()) item { Note(empty) }
             itemsIndexed(items) { _, value -> row(value) }
+            if (items.isNotEmpty()) item { HorizontalDivider() }
         }
     }
 }
 
 @Composable
-private fun Note(text: String, color: Color = Palette.muted) =
-    Text(text, Modifier.padding(vertical = 12.dp), color = color)
+private fun Note(text: String, color: Color = Palette.muted) = Column {
+    HorizontalDivider()
+    Text(text, Modifier.padding(horizontal = 12.dp, vertical = 20.dp), color = color)
+}
 
 @Composable
 private fun HoldingRow(state: AppState, holding: Holding) {
@@ -203,11 +277,11 @@ private fun TradeRow(state: AppState, trade: Trade) {
             "${formatQuantity(trade.quantity)}주",
         )
         Cell(1f, formatMoney(trade.amount, currency), "단가 ${formatMoney(trade.price, currency)}")
-        Cell(0.8f, formatMoney(trade.cost, currency), "수수료·세금")
+        Cell(0.8f, trade.cost?.let { formatMoney(it, currency) } ?: "—", "수수료·세금")
     }
 }
 
-/** 숫자 줄 아래에 산 이유를 형광펜으로 보여주는 행. 보유 종목과 거래 내역이 함께 쓴다. */
+/** 숫자 줄 아래에 산 이유를 고운바탕으로 보여주는 행. 보유 종목과 거래 내역이 함께 쓴다. */
 @Composable
 private fun ReasonRow(
     state: AppState,
@@ -218,31 +292,30 @@ private fun ReasonRow(
 ) {
     val reason = state.memoText(target.key)
     val selected = state.selected?.key == target.key
+    HorizontalDivider()
     Column(
         Modifier.fillMaxWidth()
-            .background(if (selected) Color(0xFFE6EBF1) else Palette.surface)
+            .background(if (selected) Palette.accent else Color.Transparent)
             .clickable { state.selected = target }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1.2f)) {
-                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 Text(caption, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
             }
             cells()
         }
         Text(
             reason.lineSequence().firstOrNull { it.isNotBlank() } ?: "이유 적기",
-            Modifier.padding(top = 6.dp)
-                .background(if (reason.isBlank()) Color.Transparent else Palette.highlighter)
-                .padding(horizontal = if (reason.isBlank()) 0.dp else 4.dp),
+            Modifier.padding(top = 8.dp),
             color = if (reason.isBlank()) Palette.muted else Palette.ink,
+            textDecoration = if (reason.isBlank()) TextDecoration.Underline else null,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodySmall,
+            style = if (reason.isBlank()) MaterialTheme.typography.bodySmall else ThesisType.body,
         )
     }
-    HorizontalDivider()
 }
 
 @Composable
@@ -260,25 +333,29 @@ private fun RowScope.Cell(weight: Float, main: String, sub: String, color: Color
 
 @Composable
 private fun MemoPanel(state: AppState) = Column(
-    Modifier.width(320.dp).fillMaxHeight().background(Palette.surface)
+    Modifier.width(340.dp).fillMaxHeight().background(Palette.surface)
         .verticalScroll(rememberScrollState()).padding(24.dp),
 ) {
     val target = state.selected
     if (target == null) {
-        Text("왜샀지?", style = MaterialTheme.typography.titleLarge)
+        Text("왜 샀나요?", style = ThesisType.title)
         Text(
             "종목이나 거래를 선택하면 이유를 적을 수 있습니다.",
             Modifier.padding(top = 8.dp),
             color = Palette.muted,
         )
     } else {
+        Text(target.subtitle, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
         Text(target.title, style = MaterialTheme.typography.titleLarge)
-        Text(target.subtitle, color = Palette.muted)
-        OutlinedTextField(
-            value = state.memoText(target.key),
-            onValueChange = { state.editMemo(target, it) },
-            label = { Text(if (target.key == target.stockKey) "이 종목을 산 이유" else "이 거래를 한 이유") },
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 200.dp),
+        Field(
+            if (target.key == target.stockKey) "이 종목을 산 이유" else "이 거래를 한 이유",
+            state.memoText(target.key),
+            { state.editMemo(target, it) },
+            Modifier.padding(top = 20.dp),
+            singleLine = false,
+            minHeight = 208.dp,
+            background = Palette.background,
+            style = ThesisType.body,
         )
         Text(
             if (state.session?.sample == true) "샘플에서 적은 메모는 저장되지 않습니다."
@@ -296,10 +373,5 @@ private fun MemoPanel(state: AppState) = Column(
 @Composable
 private fun RelatedMemo(title: String, text: String) {
     if (text.isBlank()) return
-    Column(Modifier.padding(top = 20.dp)) {
-        Text(title, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-        Box(Modifier.padding(top = 4.dp).background(Palette.highlighter).padding(horizontal = 6.dp, vertical = 4.dp)) {
-            Text(text)
-        }
-    }
+    ThesisBlock(title, text, Modifier.padding(top = 24.dp))
 }

@@ -60,7 +60,8 @@ data class Trade(
     val quantity: Double,
     val price: Double,
     val amount: Double,
-    val cost: Double,
+    /** 수수료와 세금. 거래별로 알려주지 않는 증권사는 null이다. */
+    val cost: Double?,
 ) {
     val stockKey get() = stockKey(market, symbol)
     val key get() = "$market:$date:$number"
@@ -80,16 +81,38 @@ data class Memo(
 fun stockKey(market: Market, symbol: String) = "stock:$market:$symbol"
 
 @Serializable
-enum class Server(val label: String, val baseUrl: String) {
-    REAL("실전투자", "https://api.kiwoom.com"),
-    MOCK("모의투자", "https://mockapi.kiwoom.com"),
+enum class Broker(val label: String, val secretLabel: String) {
+    KIWOOM("키움증권", "Secret Key"),
+    KIS("한국투자증권", "App Secret"),
 }
 
 @Serializable
-data class Credentials(val server: Server, val appKey: String, val secretKey: String) {
+enum class Server(val label: String) { REAL("실전투자"), MOCK("모의투자") }
+
+@Serializable
+data class Credentials(
+    val server: Server,
+    val appKey: String,
+    val secretKey: String,
+    /** 키움만 지원하던 버전이 저장한 키에는 없다. */
+    val broker: Broker = Broker.KIWOOM,
+    /** 사용자가 적은 계좌번호 10자리. 키로 번호를 알 수 있는 키움은 비워 둔다. */
+    val account: String = "",
+) {
     // 로그나 예외 메시지에 키가 섞여 나가지 않게 한다.
-    override fun toString() = "Credentials(server=$server)"
+    override fun toString() = "Credentials(broker=$broker, server=$server)"
 }
+
+/** 저장해 두는 계좌 하나. 증권사는 계좌마다 키를 따로 발급한다. */
+@Serializable
+data class SavedAccount(
+    val credentials: Credentials,
+    /** 계좌를 하나만 저장하던 버전의 키에는 번호가 없어 비어 있다. */
+    val number: String = "",
+)
+
+/** 저장된 내용이 깨져 다시 읽어도 소용없는 경우. 새 키로 덮어써도 된다. */
+class CorruptCredentialsException(message: String) : Exception(message)
 
 /** 증권사 하나의 조회 기능. 주문 기능은 의도적으로 두지 않는다. */
 interface AccountSource {
@@ -102,9 +125,9 @@ interface AccountSource {
 interface CredentialStore {
     /** false면 앱을 닫을 때 키가 사라진다. */
     val persistent: Boolean
-    suspend fun load(): Credentials?
-    suspend fun save(credentials: Credentials)
-    suspend fun clear()
+    suspend fun load(): List<SavedAccount>
+    /** 저장된 목록을 통째로 바꾼다. 빈 목록이면 저장된 키를 모두 지운다. */
+    suspend fun save(accounts: List<SavedAccount>)
 }
 
 interface MemoStore {

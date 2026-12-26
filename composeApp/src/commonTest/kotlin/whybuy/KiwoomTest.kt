@@ -161,6 +161,6 @@ class KiwoomTest {
 
     @Test
     fun credentialsNeverPrintKeys() {
-        assertEquals("Credentials(server=REAL)", Credentials(Server.REAL, "key", "secret").toString())
+        assertEquals("Credentials(broker=KIWOOM, server=REAL)", Credentials(Server.REAL, "key", "secret").toString())
     }
 }

@@ -1,27 +1,18 @@
 package whybuy.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import whybuy.AppState
+import whybuy.Broker
 import whybuy.Credentials
 import whybuy.Server
 
@@ -39,14 +31,14 @@ import whybuy.Server
 fun App(state: AppState) = WhyBuyTheme {
     Surface(Modifier.fillMaxSize(), color = Palette.background) {
         when {
-            state.starting || (state.connecting && state.session == null && state.connectError == null) ->
+            state.starting ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Text("계좌에 연결하고 있습니다", Modifier.padding(top = 16.dp), color = Palette.muted)
                     }
                 }
-            state.session == null -> ConnectScreen(state)
+            state.session == null || state.adding -> ConnectScreen(state)
             else -> AccountScreen(state)
         }
     }
@@ -54,60 +46,69 @@ fun App(state: AppState) = WhyBuyTheme {
 
 @Composable
 private fun ConnectScreen(state: AppState) {
+    var broker by remember { mutableStateOf(Broker.KIWOOM) }
+    var account by remember { mutableStateOf("") }
     var server by remember { mutableStateOf(Server.REAL) }
     var appKey by remember { mutableStateOf("") }
     var secretKey by remember { mutableStateOf("") }
 
+    val accountDigits = if (broker == Broker.KIS) account.filter { it in '0'..'9' } else ""
+
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 440.dp).padding(vertical = 56.dp, horizontal = 24.dp)) {
+            Text(if (state.adding) "계좌 추가" else "그때, 왜 샀나요?", style = ThesisType.title)
             Text(
-                "왜샀지?",
-                Modifier.background(Palette.highlighter).padding(horizontal = 6.dp),
-                style = MaterialTheme.typography.headlineLarge,
-            )
-            Text(
-                "키움증권 계좌를 불러오고, 종목마다 산 이유를 적어두세요.",
+                if (state.adding) "키는 계좌마다 다릅니다. 추가할 계좌로 발급받은 키를 입력하세요."
+                else "증권 계좌를 불러오고, 종목마다 산 이유를 적어두세요.",
                 Modifier.padding(top = 12.dp, bottom = 32.dp),
                 color = Palette.muted,
-                style = MaterialTheme.typography.bodyLarge,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Server.entries.forEach {
-                    FilterChip(selected = server == it, onClick = { server = it }, label = { Text(it.label) })
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                RadioGroup("증권사", Broker.entries, broker, { it.label }) { broker = it }
+                RadioGroup("구분", Server.entries, server, { it.label }) { server = it }
+                if (broker == Broker.KIS) {
+                    Field("계좌번호 10자리", account, { account = it }, placeholder = "12345678-01")
                 }
+                KeyField("App Key", appKey) { appKey = it }
+                KeyField(broker.secretLabel, secretKey) { secretKey = it }
             }
-            Spacer(Modifier.height(12.dp))
-            KeyField("App Key", appKey) { appKey = it }
-            Spacer(Modifier.height(12.dp))
-            KeyField("Secret Key", secretKey) { secretKey = it }
             Text(
-                if (state.persistentKeys) "키는 이 Mac의 키체인에 저장되고 키움 서버로만 전송됩니다."
+                if (state.persistentKeys) "키는 이 Mac의 키체인에 저장되고 ${broker.label} 서버로만 전송됩니다."
                 else "키는 저장되지 않으며 앱을 닫으면 사라집니다.",
                 Modifier.padding(top = 12.dp),
+                color = Palette.muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (broker == Broker.KIS) Text(
+                "앱을 켜고 처음 조회할 때마다 한국투자증권이 접근토큰 발급 알림톡을 보냅니다.",
+                Modifier.padding(top = 4.dp),
                 color = Palette.muted,
                 style = MaterialTheme.typography.bodySmall,
             )
             state.connectError?.let {
                 Text(it, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.error)
             }
-            Button(
-                onClick = { state.connect(Credentials(server, appKey.trim(), secretKey.trim())) },
-                enabled = appKey.isNotBlank() && secretKey.isNotBlank() && !state.connecting,
-                modifier = Modifier.padding(top = 24.dp).fillMaxWidth().height(48.dp),
-            ) { Text(if (state.connecting) "연결 중" else "계좌 연결") }
-            TextButton(onClick = state::openSample, Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text("샘플 데이터로 둘러보기")
-            }
+            PrimaryButton(
+                if (state.connecting) "연결 중" else "계좌 연결",
+                onClick = {
+                    state.connect(Credentials(server, appKey.trim(), secretKey.trim(), broker, accountDigits))
+                },
+                enabled = appKey.isNotBlank() && secretKey.isNotBlank() && !state.connecting &&
+                    (broker != Broker.KIS || accountDigits.length == 10),
+                modifier = Modifier.padding(top = 24.dp).fillMaxWidth(),
+                height = 40.dp,
+            )
+            OutlineButton(
+                if (state.adding) "취소" else "샘플 데이터로 둘러보기",
+                onClick = if (state.adding) state::cancelAdding else state::openSample,
+                enabled = !state.connecting,
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
+                height = 40.dp,
+            )
         }
     }
 }
 
 @Composable
-private fun KeyField(label: String, value: String, onChange: (String) -> Unit) = OutlinedTextField(
-    value = value,
-    onValueChange = onChange,
-    label = { Text(label) },
-    singleLine = true,
-    visualTransformation = PasswordVisualTransformation(),
-    modifier = Modifier.fillMaxWidth(),
-)
+private fun KeyField(label: String, value: String, onChange: (String) -> Unit) =
+    Field(label, value, onChange, visualTransformation = PasswordVisualTransformation())

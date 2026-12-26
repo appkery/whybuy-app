@@ -1,13 +1,16 @@
 # WhyBuy
 
-키움증권 계좌를 조회하고, 종목과 거래마다 산 이유를 적어두는 데스크탑 앱입니다.
+키움증권과 한국투자증권 계좌를 조회하고, 종목과 거래마다 산 이유를 적어두는 데스크탑 앱입니다.
 Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하며 주문 기능은 없습니다.
 
 ## 준비
 
 1. [키움 REST API](https://openapi.kiwoom.com)에서 사용 신청을 하고 이 컴퓨터의 IP를 등록합니다.
-2. App Key와 Secret Key를 발급받습니다. 실전투자와 모의투자는 키가 서로 다릅니다.
+2. App Key와 Secret Key를 발급받습니다. 키는 계좌마다, 그리고 실전투자와 모의투자마다 서로 다릅니다.
 3. JDK 21이 필요합니다.
+
+한국투자증권 계좌는 [KIS Developers](https://apiportal.koreainvestment.com)에서 계좌별로 신청해 App Key와 App Secret을 발급받습니다.
+계좌번호 10자리(8자리 + 상품 코드 2자리)도 함께 입력합니다. 퇴직연금(29)과 선물옵션(03, 08) 계좌는 지원하지 않습니다.
 
 ## 실행
 
@@ -16,6 +19,11 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 ```
 
 키가 없어도 첫 화면의 "샘플 데이터로 둘러보기"로 화면을 볼 수 있습니다.
+
+## 여러 계좌
+
+화면 위쪽의 계좌 이름을 눌러 계좌를 추가하거나 바꿉니다. 같은 계좌를 다시 추가하면 키만 새것으로 바뀝니다.
+"연결 해제"는 보고 있는 계좌의 키만 지웁니다. 종목 메모는 모든 계좌가 함께 쓰고, 거래 메모는 계좌별로 남습니다.
 
 ## 테스트와 빌드
 
@@ -35,7 +43,7 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 
 | 데이터 | 위치 |
 | --- | --- |
-| App Key, Secret Key | macOS 키체인. 배포한 앱은 `app.whybuy.desktop.credentials`, 개발 실행은 끝에 `.dev`가 붙음. 다른 운영체제에서는 저장하지 않음 |
+| 계좌별 App Key, Secret Key(App Secret), 계좌번호 | macOS 키체인. 배포한 앱은 `app.whybuy.desktop.credentials`, 개발 실행은 끝에 `.dev`가 붙음. 다른 운영체제에서는 저장하지 않음 |
 | 접근토큰, 잔고, 거래 내역 | 메모리에만 두고 앱을 닫으면 사라짐 |
 | 메모 | `~/Library/Application Support/WhyBuy/memos.json` (암호화하지 않음) |
 
@@ -78,8 +86,32 @@ DMG는 `composeApp/build/compose/binaries/main/dmg`에 생깁니다. 버전은 `
 호출 가능한 API는 `ReadApi`에 모아두었습니다. 명세는
 [키움 공식 저장소](https://github.com/Kiwoom-Securities/Kiwoom-REST-API)를 기준으로 했습니다.
 
+## 사용하는 한국투자증권 API
+
+| 용도 | 거래 ID (실전) |
+| --- | --- |
+| 국내 잔고, 주문 가능 금액 | TTTC8434R, TTTC8908R |
+| 국내 거래 내역 (최근 3개월, 그 이전) | TTTC0081R, CTSC9215R |
+| 미국 잔고, 거래 내역 | CTRP6504R, TTTS3035R |
+
+호출 가능한 API는 `KisReadApi`에 모아두었습니다. 명세는
+[한국투자증권 공식 저장소](https://github.com/koreainvestment/open-trading-api)를 기준으로 했습니다.
+
+- 거래별 수수료와 세금은 제공되지 않아 "—"로 표시합니다.
+- 모의투자는 미국 주식 잔고 조회를 지원하지 않습니다.
+- 접근토큰은 1분에 한 번만 발급되고, 발급할 때마다 알림톡이 옵니다. 앱을 켠 동안에는 받은 토큰을 다시 씁니다.
+
 ## 구조
 
-- `composeApp/src/commonMain`: 키움 연동, 상태, 화면
+- `composeApp/src/commonMain`: 증권사 연동, 상태, 화면
 - `composeApp/src/jvmMain`: 앱 시작점, 키체인, 메모 파일
-- 다른 증권사는 `AccountSource`를 구현해 추가합니다.
+- 다른 증권사는 `Broker`에 넣고 `AccountSource`를 구현해 추가합니다.
+
+## 디자인
+
+[whybuy-web](../whybuy-web)과 같은 색, 글꼴, 부품 모양을 씁니다. 기준은 웹의 `src/app/globals.css`와 `src/components`입니다.
+
+- `ui/Theme.kt`: 색과 글자 크기. 웹에서 색을 바꾸면 `Palette`도 맞춥니다.
+- `ui/Components.kt`: 버튼, 입력칸, 탭
+- 고운바탕(`thesisFamily`)은 큰 제목과 사용자가 적은 이유에만 씁니다.
+- 글꼴은 `jvmMain/resources/fonts`에 있으며 라이선스는 SIL OFL 1.1입니다.
