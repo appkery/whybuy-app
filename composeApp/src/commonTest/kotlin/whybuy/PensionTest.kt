@@ -8,6 +8,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import whybuy.ui.ProductDraft
+import whybuy.ui.defaultAsOf
 
 private class MemoryPensions(var saved: List<PensionAccount> = emptyList(), var broken: Boolean = false) : PensionStore {
     override fun load() = if (broken) error("깨진 파일") else saved
@@ -126,6 +128,15 @@ class PensionTest {
         advanceUntilIdle()
         assertEquals("우리은행", state.session?.account)
         assertEquals("접근 거부", state.connectError)
+    }
+
+    @Test
+    fun renamingKeepsCheckedDate() {
+        val drafts = listOf(ProductDraft("a", "정기예금 1년", "1,000,000", "1,050,000"), ProductDraft("b", "TDF", "2,000,000", "1,900,000"))
+        assertEquals(woori.asOf, defaultAsOf(woori, drafts, today))
+        assertEquals(today, defaultAsOf(woori, listOf(drafts[0].copy(value = "1,060,000"), drafts[1]), today))
+        assertEquals(today, defaultAsOf(woori, drafts.take(1), today))
+        assertEquals(today, defaultAsOf(null, drafts, today))
     }
 
     @Test

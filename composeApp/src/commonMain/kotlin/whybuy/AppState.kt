@@ -94,7 +94,7 @@ class AppState(
     var session by mutableStateOf<Session?>(null); private set
     /** 계좌를 보다가 추가 화면을 연 상태. */
     var adding by mutableStateOf(false); private set
-    /** 금액을 고치고 있는 IRP. */
+    /** 이름이나 금액을 고치고 있는 IRP. */
     var editing by mutableStateOf<Session?>(null); private set
     var starting by mutableStateOf(true); private set
     var connecting by mutableStateOf(false); private set
