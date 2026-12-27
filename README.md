@@ -130,7 +130,7 @@ WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 ```
 
 설치 파일은 만드는 컴퓨터의 운영체제와 JDK의 칩에 맞춰 나오므로 Mac에서 Windows용을 만들 수 없습니다.
-GitHub Actions의 `빌드`가 PR과 `main`마다 Windows, Intel Mac, Apple Silicon Mac에서 테스트하고 서명하지 않은 설치 파일을 남깁니다.
+GitHub Actions의 `빌드`가 PR과 `main`마다 Windows, Intel Mac, Apple Silicon Mac에서 테스트하고 서명하지 않은 설치 파일을 남깁니다. 문서만 바뀐 PR은 건너뛰고, 같은 PR에 새 커밋이 올라오면 이전 실행을 취소합니다.
 
 화면 테스트는 `composeApp/build/screens`에 PNG를 남깁니다.
 
