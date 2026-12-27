@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 
 /** Touch ID로 확인한다. 쓸 수 없으면 macOS가 Mac 로그인 암호를 묻는다. */
 object MacAuthenticator : Authenticator {
+    override val method = "Touch ID나 Mac 암호"
+
     override suspend fun authenticate(reason: String): Boolean = when (val code = evaluate(reason)) {
         SUCCESS -> true
         AUTHENTICATION_FAILED, USER_CANCEL, USER_FALLBACK, SYSTEM_CANCEL, APP_CANCEL -> false

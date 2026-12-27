@@ -18,6 +18,7 @@ class AppLockTest {
     private var lockCount = 0
 
     private fun lock(authenticator: Authenticator? = object : Authenticator {
+        override val method = "테스트"
         override suspend fun authenticate(reason: String) = answer()
     }) = AppLock(
         CoroutineScope(Dispatchers.Unconfined),

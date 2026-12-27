@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 
 /** 이 컴퓨터의 주인인지 운영체제에 확인을 맡긴다. */
 interface Authenticator {
+    /** 화면에 보여줄 확인 방법. 뒤에 "로"가 붙는다. */
+    val method: String
     /** 확인되면 true, 사용자가 취소하면 false. 확인할 수 없는 상태면 예외를 던진다. */
     suspend fun authenticate(reason: String): Boolean
 }
@@ -36,6 +38,7 @@ class AppLock(
     private val now: () -> Instant = { Clock.System.now() },
 ) {
     val available get() = authenticator != null
+    val method get() = authenticator?.method.orEmpty()
     var enabled by mutableStateOf(authenticator != null && store.load()); private set
     var locked by mutableStateOf(enabled); private set
     /** 운영체제의 확인 창이 떠 있는 상태. */
@@ -51,7 +54,7 @@ class AppLock(
         onLock()
     }
 
-    /** 오래 쓰지 않았으면 잠근다. Mac이 잠자는 동안에도 흐르는 시계로 잰다. */
+    /** 오래 쓰지 않았으면 잠근다. 컴퓨터가 잠자는 동안에도 흐르는 시계로 잰다. */
     fun lockIfIdle() {
         if (hasContent() && now() - lastUsed >= IDLE_LIMIT) lock()
     }
@@ -64,7 +67,7 @@ class AppLock(
 
     fun unlock() = confirm("계좌와 메모 열기") { locked = false }
 
-    /** 켤 때도 확인한다. 확인할 수 없는 Mac에서 켜면 다시 열 수 없기 때문이다. */
+    /** 켤 때도 확인한다. 확인할 수 없는 컴퓨터에서 켜면 다시 열 수 없기 때문이다. */
     fun changeEnabled(next: Boolean) = confirm(if (next) "앱 잠금 켜기" else "앱 잠금 끄기") {
         store.save(next)
         enabled = next

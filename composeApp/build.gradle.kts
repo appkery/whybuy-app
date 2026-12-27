@@ -31,6 +31,7 @@ kotlin {
             implementation(libs.ktor.client.java)
             implementation(libs.coroutines.swing)
             implementation(libs.jna)
+            implementation(libs.jna.platform)
         }
     }
 }
@@ -41,7 +42,8 @@ compose.desktop {
         // 실행 중인 앱에 다른 프로세스가 자바 디버거를 붙여 키를 꺼내지 못하게 한다.
         jvmArgs("-XX:+DisableAttachMechanism")
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg)
+            // 만드는 컴퓨터의 운영체제와 칩에 맞는 것만 나온다.
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
             // 파일 이름은 영어로 둔다. 실행 파일 이름이 한글이면 codesign이 실패한다.
             packageName = "WhyBuy"
             packageVersion = "1.0.0"
@@ -61,6 +63,14 @@ compose.desktop {
                         identity.set(it)
                     }
                 }
+            }
+            windows {
+                // 관리자 권한 없이 설치한다.
+                perUserInstall = true
+                menu = true
+                shortcut = true
+                // 새 버전을 설치할 때 예전 버전을 바꿔치기하는 기준이다. 바꾸면 두 버전이 함께 남는다.
+                upgradeUuid = "f66d205d-6efd-429a-a4fb-bbd3c0057706"
             }
         }
     }

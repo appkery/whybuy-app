@@ -17,7 +17,7 @@ private class MemoryPensions(var saved: List<PensionAccount> = emptyList(), var 
 }
 
 private class Keys(var saved: List<SavedAccount> = emptyList(), val broken: Boolean = false) : CredentialStore {
-    override val persistent = true
+    override val location = "테스트"
     override suspend fun load() = if (broken) error("접근 거부") else saved
     override suspend fun save(accounts: List<SavedAccount>) { saved = accounts }
 }

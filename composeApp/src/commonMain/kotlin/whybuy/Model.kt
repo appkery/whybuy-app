@@ -208,8 +208,8 @@ interface AccountSource {
 }
 
 interface CredentialStore {
-    /** false면 앱을 닫을 때 키가 사라진다. */
-    val persistent: Boolean
+    /** 키를 저장하는 곳. 화면에 보여준다. null이면 앱을 닫을 때 키가 사라진다. */
+    val location: String?
     suspend fun load(): List<SavedAccount>
     /** 저장된 목록을 통째로 바꾼다. 빈 목록이면 저장된 키를 모두 지운다. */
     suspend fun save(accounts: List<SavedAccount>)

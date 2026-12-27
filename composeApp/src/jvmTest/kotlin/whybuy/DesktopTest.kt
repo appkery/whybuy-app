@@ -10,10 +10,13 @@ import androidx.compose.ui.unit.Density
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import kotlin.io.path.exists
+import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -101,6 +104,32 @@ class DesktopTest {
     }
 
     @Test
+    fun windowsKeysRoundTrip() = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Windows")) return@runBlocking
+        val file = Files.createTempDirectory("whybuy").resolve("nested/credentials.bin")
+        val store = WindowsCredentialStore(file)
+        assertEquals(emptyList(), store.load())
+        val one = SavedAccount(Credentials(Server.MOCK, "test-app-key", "test \"secret\" ${"x".repeat(200)}"), "1111")
+        store.save(listOf(one))
+        // 계좌가 늘어 길어져도 저장된다.
+        val many = List(20) { one.copy(number = "$it") }
+        store.save(many)
+        assertEquals(many, WindowsCredentialStore(file).load())
+        assertFalse("test-app-key" in file.readBytes().decodeToString())
+        file.writeText("깨진 파일")
+        assertFailsWith<CorruptCredentialsException> { store.load() }
+        store.save(emptyList())
+        assertFalse(file.exists())
+    }
+
+    /** 확인 창은 띄우지 않고 Windows Hello가 답하는지만 본다. 설정하지 않은 PC에서는 0이 아닌 값이 온다. */
+    @Test
+    fun windowsAnswersAvailability() {
+        if (!System.getProperty("os.name").startsWith("Windows")) return
+        repeat(2) { assertTrue(WindowsAuthenticator.availability() in 0..4) }
+    }
+
+    @Test
     fun lockSettingSurvivesReload() {
         val file = Files.createTempDirectory("whybuy").resolve("nested/settings.json")
         assertEquals(false, FileLockStore(file).load())
@@ -129,6 +158,7 @@ class DesktopTest {
             override fun save(enabled: Boolean) = Unit
         }
         val yes = object : Authenticator {
+            override val method = "Touch ID나 Mac 암호"
             override suspend fun authenticate(reason: String) = true
         }
         val lock = AppLock(scope, store, yes, { true }, {})

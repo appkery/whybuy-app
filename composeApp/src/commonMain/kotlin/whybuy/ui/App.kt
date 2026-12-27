@@ -93,8 +93,8 @@ private fun ConnectScreen(state: AppState) {
                 KeyField(broker.secretLabel, secretKey) { secretKey = it }
             }
             Text(
-                if (state.persistentKeys) "키는 이 Mac의 키체인에 저장되고 ${broker.label} 서버로만 전송됩니다."
-                else "키는 저장되지 않으며 앱을 닫으면 사라집니다.",
+                state.keyLocation?.let { "키는 ${it}에 저장되고 ${broker.label} 서버로만 전송됩니다." }
+                    ?: "키는 저장되지 않으며 앱을 닫으면 사라집니다.",
                 Modifier.padding(top = 12.dp),
                 color = Palette.muted,
                 style = MaterialTheme.typography.bodySmall,
