@@ -46,7 +46,7 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
             // 파일 이름은 영어로 둔다. 실행 파일 이름이 한글이면 codesign이 실패한다.
             packageName = "WhyBuy"
-            packageVersion = "1.0.1"
+            packageVersion = "1.1.0"
             // jdk.crypto.ec가 빠지면 묶은 앱에서만 HTTPS 연결이 실패할 수 있다.
             modules("java.net.http", "jdk.crypto.ec")
             macOS {
