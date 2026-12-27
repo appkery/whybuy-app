@@ -31,6 +31,9 @@ fun appDataDirectory(): Path {
  */
 internal val devSuffix = if (System.getProperty("jpackage.app-path") != null) "" else ".dev"
 
+/** 설치한 앱의 버전. 설치 파일을 만들 때 `packageVersion`이 들어가고, 개발 실행이면 null이다. */
+internal val installedVersion: String? = System.getProperty("jpackage.app-version")
+
 fun defaultCredentialStore(): CredentialStore = when {
     isMac -> MacKeychainStore(
         service = "app.whybuy.desktop.credentials$devSuffix",

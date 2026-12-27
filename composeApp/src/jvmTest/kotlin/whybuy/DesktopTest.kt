@@ -255,6 +255,28 @@ class DesktopTest {
         render("locked", state, lock = lock)
     }
 
+    @Test
+    fun rendersUpdateBanner() = runBlocking {
+        val memos = object : MemoStore {
+            override fun load() = emptyList<Memo>()
+            override fun save(memos: List<Memo>) = Unit
+        }
+        val state = AppState(
+            CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), memos,
+            { error("사용하지 않음") }, { LocalDate(2026, 12, 26) },
+        )
+        state.start()
+        val update = UpdateCheck("1.1.0") { "v1.2.0" }
+        update.check()
+        render("update-connect", state, update = update)
+        state.openSample()
+        val opened = mutableListOf<String>()
+        render("update", state, click = Offset(1040f, 18f), openUri = opened::add, update = update)
+        assertEquals(listOf(RELEASE_PAGE), opened)
+        render("update-dismissed", state, click = Offset(1135f, 18f), update = update)
+        assertNull(update.available)
+    }
+
     /** 화면이 예외 없이 그려지는지 확인하고, 눈으로 볼 수 있게 build/screens에 남긴다. */
     @Test
     fun rendersEveryScreen() {
@@ -545,12 +567,12 @@ class DesktopTest {
         }
     }
 
-    private fun render(name: String, state: AppState, click: Offset? = null, then: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {
+    private fun render(name: String, state: AppState, click: Offset? = null, then: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null, update: UpdateCheck? = null) {
         val browser = object : UriHandler {
             override fun openUri(uri: String) = openUri(uri)
         }
         val scene = ImageComposeScene(1180, 780, Density(1f)) {
-            CompositionLocalProvider(LocalUriHandler provides browser) { App(state, lock) }
+            CompositionLocalProvider(LocalUriHandler provides browser) { App(state, lock, update) }
         }
         try {
             scene.render(0)
