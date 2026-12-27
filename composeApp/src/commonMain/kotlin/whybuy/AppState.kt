@@ -89,6 +89,8 @@ class AppState(
     private val pensionStore: PensionStore = SessionPensionStore(),
     /** 이 컴퓨터에서 스크린샷을 읽을 수 없으면 null이다. */
     val screenshotReader: ScreenshotReader? = null,
+    /** 없으면 백업과 복원을 보여주지 않는다. */
+    val backupFiles: BackupFiles? = null,
 ) {
     /** 키로 연결한 계좌. */
     private var connected by mutableStateOf<List<Session>>(emptyList())
@@ -103,6 +105,8 @@ class AppState(
     var adding by mutableStateOf(false); private set
     /** 이름이나 금액을 고치고 있는 IRP. */
     var editing by mutableStateOf<Session?>(null); private set
+    /** 열어 둔 백업 창의 탭. 닫혀 있으면 null이다. */
+    var backupTab by mutableStateOf<BackupTab?>(null); private set
     var starting by mutableStateOf(true); private set
     var connecting by mutableStateOf(false); private set
     var connectError by mutableStateOf<String?>(null); private set
@@ -466,6 +470,68 @@ class AppState(
             null
         } catch (e: Exception) {
             "메모를 저장하지 못했습니다. ${e.message.orEmpty()}"
+        }
+    }
+
+    fun openBackup(tab: BackupTab) { backupTab = tab }
+
+    fun closeBackup() { backupTab = null }
+
+    /** 저장된 메모. 계좌를 보고 있지 않으면 [memos]가 비어 있거나 샘플의 메모라 파일에서 읽는다. */
+    private fun savedMemos(): Map<String, Memo> {
+        flushMemos()
+        if (session?.sample == false) {
+            check(memoWritable) { memoError.orEmpty() }
+            return memos
+        }
+        return try {
+            memoStore.load().associateBy { it.key }
+        } catch (e: Exception) {
+            throw IllegalStateException("메모 파일을 읽지 못했습니다. ${e.message.orEmpty()}", e)
+        }
+    }
+
+    /** 읽지 못한 파일이 있으면 일부만 담지 않고 예외를 던진다. */
+    fun createBackup(): Backup {
+        loadPensions()
+        val backup = Backup(today(), savedMemos().values.toList(), pensions.mapNotNull { it.pension })
+        check(backup.memos.isNotEmpty() || backup.pensions.isNotEmpty()) { "백업할 메모나 IRP가 없습니다." }
+        return backup
+    }
+
+    fun compareBackup(backup: Backup): BackupDifference {
+        loadPensions()
+        return backup.compareWith(savedMemos(), pensions.mapNotNull { it.pension })
+    }
+
+    /** 백업에만 있는 것을 더한다. 양쪽의 내용이 다르면 [replace]일 때만 백업의 것으로 바꾼다. */
+    fun restore(backup: Backup, replace: Boolean) {
+        val difference = compareBackup(backup)
+        val newMemos = difference.newMemos + if (replace) difference.changedMemos else emptyList()
+        if (newMemos.isNotEmpty()) {
+            val next = savedMemos() + newMemos.associateBy { it.key }
+            try {
+                memoStore.save(next.values.toList())
+            } catch (e: Exception) {
+                throw IllegalStateException("메모를 저장하지 못했습니다. ${e.message.orEmpty()}", e)
+            }
+            if (session?.sample == false) {
+                memos = next
+                memoError = null
+            }
+        }
+        val newPensions = (difference.newPensions + if (replace) difference.changedPensions else emptyList()).map(::pensionSession)
+        if (newPensions.isEmpty()) return
+        updatePensions { current ->
+            current.map { old -> newPensions.find { it.sameAccount(old) } ?: old } +
+                newPensions.filter { new -> current.none { it.sameAccount(new) } }
+        }
+        // 보고 있던 화면에 복원한 IRP가 나오게 다시 연다.
+        val current = session
+        when {
+            current == null -> openDefault()
+            current.combined -> showCombined()
+            else -> newPensions.find { it.sameAccount(current) }?.let(::open)
         }
     }
 

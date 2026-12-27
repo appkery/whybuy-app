@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Density
 import java.io.File
 import java.nio.file.Files
+import java.text.Normalizer
 import java.util.UUID
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
@@ -412,6 +413,66 @@ class DesktopTest {
         state.cancelEditing()
         state.showCombined()
         render("combined-irp", state)
+    }
+
+    private val backup = Backup(
+        LocalDate(2026, 12, 26), memos,
+        listOf(PensionAccount("우리은행", LocalDate(2026, 12, 1), listOf(PensionProduct("a", "정기예금", 1_000_000, 1_050_000)))),
+    )
+
+    @Test
+    fun backupOpensOnlyWithItsPassword() {
+        val bytes = BackupCodec.encode(backup, "비밀번호 1234")
+        assertEquals(backup, BackupCodec.decode(bytes, "비밀번호 1234"))
+        // macOS가 자모로 나눠 넘긴 한글도 같은 암호다.
+        assertEquals(backup, BackupCodec.decode(bytes, Normalizer.normalize("비밀번호 1234", Normalizer.Form.NFD)))
+        assertFalse("이유" in bytes.decodeToString())
+        assertFailsWith<IllegalStateException> { BackupCodec.decode(bytes, "비밀번호 1235") }
+        val damaged = bytes.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
+        assertFailsWith<IllegalStateException> { BackupCodec.decode(damaged, "비밀번호 1234") }
+    }
+
+    @Test
+    fun rejectsFileThatIsNotBackup() {
+        val bytes = BackupCodec.encode(backup, "비밀번호 1234")
+        for (other in listOf(ByteArray(0), "[]".encodeToByteArray(), ByteArray(500), bytes.copyOf(30))) {
+            val error = assertFailsWith<IllegalStateException> { BackupCodec.decode(other, "비밀번호 1234") }
+            assertTrue("백업 파일이 아니거나" in error.message.orEmpty())
+        }
+    }
+
+    @Test
+    fun replacingFileLeavesNoTemporaryFile() {
+        val file = Files.createTempDirectory("whybuy").resolve("백업.whybuy")
+        file.replaceBytes(byteArrayOf(1))
+        file.replaceBytes(byteArrayOf(2))
+        assertEquals(listOf<Byte>(2), file.readBytes().toList())
+        assertEquals(listOf(file), Files.list(file.parent).use { it.toList() })
+    }
+
+    @Test
+    fun rendersBackup() {
+        val store = object : MemoStore {
+            override fun load() = memos
+            override fun save(memos: List<Memo>) = Unit
+        }
+        val files = object : BackupFiles {
+            override suspend fun save(backup: Backup, password: String): String? = null
+            override suspend fun choose(): BackupFile? = null
+        }
+        val state = AppState(
+            CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), store,
+            { error("사용하지 않음") }, { LocalDate(2026, 12, 26) }, backupFiles = files,
+        )
+        state.start()
+        render("connect-backup", state)
+        state.openBackup(BackupTab.RESTORE)
+        render("backup-restore", state)
+        state.closeBackup()
+        state.savePension(backup.pensions.single())
+        render("backup-menu", state)
+        state.openBackup(BackupTab.SAVE)
+        render("backup-save", state)
     }
 
     private fun render(name: String, state: AppState, click: Offset? = null, then: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {

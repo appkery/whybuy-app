@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import whybuy.AppLock
 import whybuy.AppState
+import whybuy.BackupTab
 import whybuy.Broker
 import whybuy.Credentials
 import whybuy.Server
@@ -44,6 +45,9 @@ fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
             state.session == null || state.adding -> ConnectScreen(state)
             else -> AccountScreen(state, lock)
         }
+        val files = state.backupFiles
+        val tab = state.backupTab
+        if (files != null && tab != null && lock?.locked != true) BackupDialog(state, files, tab)
     }
 }
 
@@ -141,10 +145,15 @@ private fun ConnectScreen(state: AppState) {
                 modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
                 height = 40.dp,
             )
+            // 새 컴퓨터에서는 계좌를 연결하기 전에 복원할 수 있어야 한다.
+            if (!state.adding && state.backupFiles != null) Box(Modifier.padding(top = 12.dp).align(Alignment.CenterHorizontally)) {
+                TextLink("백업에서 메모 복원", { state.openBackup(BackupTab.RESTORE) }, enabled = !state.connecting)
+            }
         }
     }
 }
 
+/** 적은 내용을 가리는 입력칸. */
 @Composable
-private fun KeyField(label: String, value: String, onChange: (String) -> Unit) =
+internal fun KeyField(label: String, value: String, onChange: (String) -> Unit) =
     Field(label, value, onChange, visualTransformation = PasswordVisualTransformation())
