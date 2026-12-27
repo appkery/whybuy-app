@@ -13,6 +13,7 @@ import java.util.UUID
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,14 +30,93 @@ import org.jetbrains.skia.EncodedImageFormat
 import whybuy.ui.App
 
 class DesktopTest {
+    /** 이 컴퓨터에서 실제로 쓰는 방식으로 암호화한다. 키체인 항목은 끝나면 지운다. */
+    private fun withCipher(block: (DataCipher) -> Unit) {
+        val service = "app.whybuy.test.${UUID.randomUUID()}"
+        when {
+            isMac -> try {
+                block(KeychainCipher(service))
+            } finally {
+                MacKeychain.delete(service, MacKeychainStore.ACCOUNT)
+            }
+            isWindows -> block(WindowsDataCipher)
+        }
+    }
+
+    private val memos = listOf(Memo("k", "s", "제목", "이유\n\"따옴표\""))
+
     @Test
-    fun memosSurviveReload() {
+    fun memosSurviveReload() = withCipher { cipher ->
         val file = Files.createTempDirectory("whybuy").resolve("nested/memos.json")
-        val memos = listOf(Memo("k", "s", "제목", "이유\n\"따옴표\""))
-        assertEquals(emptyList(), FileMemoStore(file).load())
-        FileMemoStore(file).save(memos)
-        assertEquals(memos, FileMemoStore(file).load())
-        check("이유" in file.readText())
+        assertEquals(emptyList(), FileMemoStore(file, cipher).load())
+        FileMemoStore(file, cipher).save(memos)
+        assertEquals(memos, FileMemoStore(file, cipher).load())
+        assertFalse("이유" in file.readText())
+    }
+
+    /** 암호화할 방법이 없는 운영체제에서는 예전처럼 그대로 저장한다. */
+    @Test
+    fun memosSurviveReloadWithoutCipher() {
+        val file = Files.createTempDirectory("whybuy").resolve("memos.json")
+        FileMemoStore(file, null).save(memos)
+        assertEquals(memos, FileMemoStore(file, null).load())
+        assertTrue("이유" in file.readText())
+    }
+
+    @Test
+    fun encryptsPlainFileOnFirstLoad() = withCipher { cipher ->
+        val file = Files.createTempDirectory("whybuy").resolve("memos.json")
+        FileMemoStore(file, null).save(memos)
+        assertEquals(memos, FileMemoStore(file, cipher).load())
+        assertFalse("이유" in file.readText())
+        assertEquals(memos, FileMemoStore(file, cipher).load())
+        assertEquals(listOf(file), Files.list(file.parent).use { it.toList() })
+    }
+
+    /** 암호화하지 못하거나 읽지 못한 예전 파일은 건드리지 않는다. */
+    @Test
+    fun keepsPlainFileWhenItCannotBeConverted() {
+        val broken = object : DataCipher {
+            override fun encrypt(plain: ByteArray) = error("키체인 접근이 허용되지 않았습니다.")
+            override fun decrypt(encrypted: ByteArray) = error("키체인 접근이 허용되지 않았습니다.")
+        }
+        val file = Files.createTempDirectory("whybuy").resolve("memos.json")
+        FileMemoStore(file, null).save(memos)
+        val before = file.readText()
+        assertEquals(memos, FileMemoStore(file, broken).load())
+        assertEquals(before, file.readText())
+        withCipher { cipher ->
+            file.writeText("[{")
+            assertFailsWith<IllegalArgumentException> { FileMemoStore(file, cipher).load() }
+            assertEquals("[{", file.readText())
+        }
+    }
+
+    @Test
+    fun rejectsDamagedFile() = withCipher { cipher ->
+        val file = Files.createTempDirectory("whybuy").resolve("memos.json")
+        FileMemoStore(file, cipher).save(memos)
+        val saved = file.readBytes()
+        file.writeBytes(saved.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() })
+        assertFailsWith<IllegalStateException> { FileMemoStore(file, cipher).load() }
+        file.writeBytes(saved.copyOf(22))
+        assertFailsWith<IllegalStateException> { FileMemoStore(file, cipher).load() }
+    }
+
+    @Test
+    fun dataKeyIsReusedAndNeverReplacedOnRead() {
+        if (!isMac) return
+        val service = "app.whybuy.test.${UUID.randomUUID()}"
+        try {
+            val encrypted = KeychainCipher(service).encrypt("내용".encodeToByteArray())
+            // 앱을 다시 켜면 키체인에서 같은 키를 읽는다.
+            assertEquals("내용", KeychainCipher(service).decrypt(encrypted).decodeToString())
+            MacKeychain.delete(service, MacKeychainStore.ACCOUNT)
+            assertFailsWith<IllegalStateException> { KeychainCipher(service).decrypt(encrypted) }
+            assertNull(MacKeychain.read(service, MacKeychainStore.ACCOUNT))
+        } finally {
+            MacKeychain.delete(service, MacKeychainStore.ACCOUNT)
+        }
     }
 
     @Test
@@ -265,17 +345,17 @@ class DesktopTest {
     }
 
     @Test
-    fun pensionsSurviveReload() {
+    fun pensionsSurviveReload() = withCipher { cipher ->
         val file = Files.createTempDirectory("whybuy").resolve("nested/pensions.json")
         val pensions = listOf(
             PensionAccount("우리은행", LocalDate(2026, 12, 1), listOf(PensionProduct("a", "정기예금", 1_000_000, 1_050_000, Market.US))),
         )
-        assertEquals(emptyList(), FilePensionStore(file).load())
-        FilePensionStore(file).save(pensions)
-        assertEquals(pensions, FilePensionStore(file).load())
+        assertEquals(emptyList(), FilePensionStore(file, cipher).load())
+        FilePensionStore(file, cipher).save(pensions)
+        assertEquals(pensions, FilePensionStore(file, cipher).load())
         // 시장을 고르지 않던 버전의 파일도 읽는다.
         file.writeText("""[{"institution":"우리은행","asOf":"2026-12-01","products":[{"id":"a","name":"예금","invested":1,"value":2}]}]""")
-        assertEquals(null, FilePensionStore(file).load().single().products.single().market)
+        assertEquals(null, FilePensionStore(file, cipher).load().single().products.single().market)
     }
 
     @Test

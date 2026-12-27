@@ -20,8 +20,10 @@ import java.awt.event.AWTEventListener
 import java.awt.event.InputEvent
 import java.net.NetworkInterface
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import whybuy.broker.KeyGates
 import whybuy.db.DbAccountSource
 import whybuy.db.DbClient
@@ -67,13 +69,14 @@ fun main() {
     val kisTokens = KisTokens()
     val keyGates = KeyGates()
     val macAddress by lazy(::readMacAddress)
+    val dataCipher = defaultDataCipher()
     application {
         val scope = rememberCoroutineScope()
         val state = remember {
             AppState(
                 scope = scope,
                 credentialStore = defaultCredentialStore(),
-                memoStore = FileMemoStore(appDataDirectory().resolve("memos.json")),
+                memoStore = FileMemoStore(appDataDirectory().resolve("memos$devSuffix.json"), dataCipher),
                 connectSource = {
                     when (it.broker) {
                         Broker.KIWOOM -> KiwoomAccountSource(KiwoomClient(http, it))
@@ -88,7 +91,7 @@ fun main() {
                     }
                 },
                 webUrl = System.getenv("WHYBUY_WEB_URL") ?: WEB_URL,
-                pensionStore = FilePensionStore(appDataDirectory().resolve("pensions.json")),
+                pensionStore = FilePensionStore(appDataDirectory().resolve("pensions$devSuffix.json"), dataCipher),
                 screenshotReader = defaultScreenshotReader(),
             )
         }
@@ -105,6 +108,8 @@ fun main() {
             if (lock.locked) lock.unlock()
             // 잠금을 풀기 전에는 키를 읽거나 증권사에 연결하지 않는다.
             snapshotFlow { lock.locked }.first { !it }
+            // 실패하면 메모와 IRP를 읽을 때 이유를 보여준다.
+            withContext(Dispatchers.IO) { runCatching { dataCipher?.prepare() } }
             state.start()
         }
         LaunchedEffect(Unit) {
