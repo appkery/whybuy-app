@@ -10,6 +10,7 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
 import whybuy.ui.ProductDraft
 import whybuy.ui.fillProducts
@@ -93,7 +94,29 @@ class ScreenshotTest {
             left(fund.name, 60, 6700); right("5,870,000원", 1110, 6700)
             right("-130,000원 (-2.17%)", 1110, 6770, 36)
         }
-        assertEquals(listOf(deposit, fund), parsePensionScreenshots(listOf(boxes)).products)
+        assertEquals(listOf(deposit, fund), parsePensionScreenshots(listOf(boxes)).products, "읽은 글자: $boxes")
+    }
+
+    /** 어느 높이에 있는 줄이든 잘리거나 두 번 나오지 않아야 한다. */
+    @Test
+    fun readsEveryLineOfLongScreenshot() {
+        if (!mac) return
+        val amounts = List(45) { "1,${100 + it},000원" }
+        val boxes = read("long", height = 7000) {
+            amounts.forEachIndexed { i, amount -> left(amount, 60, 150 + i * 150) }
+        }
+        assertEquals(amounts, boxes.sortedBy { it.middle }.map { it.text.filterNot(Char::isWhitespace) })
+    }
+
+    @Test
+    fun slicesLongImagesWithOverlap() {
+        assertEquals(1, slices(2532.0 / 1170).size)
+        for (aspect in listOf(2.5, 4.6, 5.98, 20.0)) {
+            val slices = slices(aspect)
+            assertEquals(0.0, slices.first().top)
+            assertEquals(1.0, slices.last().bottom, 1e-9)
+            slices.zipWithNext { a, b -> assertTrue(a.bottom - b.top >= a.overlap - 1e-9) }
+        }
     }
 
     @Test
