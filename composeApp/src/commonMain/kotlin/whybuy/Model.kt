@@ -163,10 +163,17 @@ enum class Broker(
     MERITZ("메리츠증권", "App Key", "App Secret", hasMock = false, accountDigits = 8..14),
     KB("KB증권", "App Key", "App Secret", hasMock = false, accountDigits = 8..14),
     UPBIT("업비트", "Access Key", "Secret Key", hasMock = false),
+    BITHUMB("빗썸", "Access Key", "Secret Key", hasMock = false),
+    ;
+
+    /** 코인 거래소. 계좌번호가 없어 하나씩만 연결한다. */
+    val exchange get() = this == UPBIT || this == BITHUMB
 }
 
 /** 업비트는 계좌를 구분할 번호를 주지 않아 하나만 연결한다. 키를 새로 발급받아도 같은 계좌로 이어진다. */
 const val UPBIT_ACCOUNT = "upbit"
+/** 빗썸도 계좌번호를 주지 않는다. */
+const val BITHUMB_ACCOUNT = "bithumb"
 
 @Serializable
 enum class Server(val label: String) { REAL("실전투자"), MOCK("모의투자") }

@@ -24,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import whybuy.bithumb.BithumbAccountSource
+import whybuy.bithumb.BithumbClient
 import whybuy.broker.KeyGates
 import whybuy.db.DbAccountSource
 import whybuy.db.DbClient
@@ -88,6 +90,7 @@ fun main() {
                         Broker.MERITZ -> MeritzAccountSource(MeritzClient(http, it, keyGates, macAddress))
                         Broker.KB -> KbAccountSource(KbClient(http, it, keyGates))
                         Broker.UPBIT -> UpbitAccountSource(UpbitClient(http, it))
+                        Broker.BITHUMB -> BithumbAccountSource(BithumbClient(http, it))
                     }
                 },
                 webUrl = System.getenv("WHYBUY_WEB_URL") ?: WEB_URL,

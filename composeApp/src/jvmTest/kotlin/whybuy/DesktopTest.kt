@@ -295,8 +295,8 @@ class DesktopTest {
             { key ->
                 object : AccountSource by sample {
                     override val markets =
-                        if (key.broker == Broker.UPBIT) listOf(Market.CRYPTO) else listOf(Market.KR, Market.US)
-                    override suspend fun accountNumber() = if (key.broker == Broker.UPBIT) UPBIT_ACCOUNT else key.appKey
+                        if (key.broker.exchange) listOf(Market.CRYPTO) else listOf(Market.KR, Market.US)
+                    override suspend fun accountNumber() = if (key.broker.exchange) key.broker.name else key.appKey
                     override suspend fun domestic() =
                         if (failing && key.broker == Broker.KIS) error("서버에 연결하지 못했습니다.") else sample.domestic()
                 }
@@ -335,12 +335,16 @@ class DesktopTest {
         render("upbit-holdings", state, click = Offset(200f, 28f))
         state.show(Tab.TRADES)
         render("upbit-trades", state)
+        state.connect(Credentials(Server.REAL, "access", "secret", Broker.BITHUMB))
+        state.show(Tab.HOLDINGS)
+        render("bithumb-holdings", state, click = Offset(200f, 28f))
         state.showCombined()
         state.show(Tab.HOLDINGS)
-        render("combined-upbit", state)
+        render("combined-exchanges", state)
         state.startAdding()
         render("add-account", state)
         render("add-upbit-account", state, click = SELECT, then = Offset(590f, 610f))
+        render("add-bithumb-account", state, click = SELECT, then = Offset(590f, 646f))
         render("add-kis-account", state, click = SELECT, then = Offset(590f, 358f))
     }
 
@@ -386,7 +390,7 @@ class DesktopTest {
             },
         )
         state.start()
-        render("connect-irp", state, click = SELECT, then = Offset(590f, 646f))
+        render("connect-irp", state, click = SELECT, then = Offset(590f, 682f))
         state.connect(Credentials(Server.REAL, "key", "secret"))
         state.savePension(PensionAccount("신한은행", today, listOf(PensionProduct("c", "정기예금 6개월", 500_000, 507_500))))
         state.savePension(

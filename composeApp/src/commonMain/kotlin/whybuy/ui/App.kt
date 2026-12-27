@@ -67,7 +67,7 @@ private fun ConnectScreen(state: AppState) {
             Text(
                 if (selected == null) "은행 앱에서 확인한 금액을 직접 적으세요. 자동으로 갱신되지 않습니다."
                 else if (state.adding) "키는 계좌마다 다릅니다. 추가할 계좌로 발급받은 키를 입력하세요."
-                else "증권사와 업비트 계좌를 불러오고, 종목마다 산 이유를 적어두세요.",
+                else "증권사와 코인 거래소 계좌를 불러오고, 종목마다 산 이유를 적어두세요.",
                 Modifier.padding(top = 12.dp, bottom = 32.dp),
                 color = Palette.muted,
             )
@@ -111,6 +111,8 @@ private fun ConnectScreen(state: AppState) {
                 Broker.KB -> UNVERIFIED_NUMBER
                 Broker.UPBIT -> "업비트 Open API 관리에서 자산조회와 주문조회 권한만 켜고, 이 컴퓨터의 공인 IP를 등록하세요. " +
                     "업비트 계좌는 하나만 연결되며, 다시 연결하면 키가 바뀝니다."
+                Broker.BITHUMB -> "빗썸 API 관리에서 자산조회와 주문조회 권한만 켜고, 이 컴퓨터의 공인 IP를 등록하세요. " +
+                    "빗썸 계좌는 하나만 연결되며, 다시 연결하면 키가 바뀝니다."
             }
             notice?.let { Text(
                 it,
