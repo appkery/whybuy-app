@@ -24,6 +24,13 @@ class WebJournalTest {
         journalLink("https://example.test", trade, " A&B + 100%\n둘째 줄\n"),
     )
 
+    /** whybuy-web의 draft.test.ts가 같은 주소를 읽는다. */
+    @Test
+    fun marksSales() = assertEquals(
+        "/import#side=sell&market=KR&symbol=005930&stockName=a&tradedOn=2026-12-22&price=79800&quantity=20",
+        journalLink("", trade.copy(name = "a", side = TradeSide.SELL), ""),
+    )
+
     @Test
     fun keepsDecimalsAndKnownCost() {
         val link = journalLink("", trade.copy(market = Market.US, quantity = 0.123456, price = 226.3, cost = 0.0), "")
@@ -58,12 +65,17 @@ class WebJournalTest {
     }
 
     @Test
-    fun offersLinkOnlyForRealPurchases() {
+    fun offersLinkOnlyForRealTrades() {
         connected(Server.REAL) { state ->
             val trades = state.trades.getValue(Market.KR).valueOrNull!!.trades
             val sell = trades.first { it.side == TradeSide.SELL }
             assertTrue(state.journalLink(state.target(trades.first()))!!.startsWith("$WEB_URL/import#"))
-            assertNull(state.journalLink(state.target(sell)))
+            // 매도에 적은 이유는 웹에 넣을 칸이 없어 보내지 않는다.
+            state.editMemo(state.target(sell), "memo")
+            val saleLink = state.journalLink(state.target(sell))!!
+            assertTrue(saleLink.startsWith("$WEB_URL/import#side=sell&"), saleLink)
+            assertFalse("thesis" in saleLink)
+            assertNull(state.journalLink(state.target(sell.copy(side = TradeSide.OTHER))))
             assertNull(state.journalLink(state.target(trades.first().copy(price = 0.0))))
             assertNull(state.journalLink(state.target(state.domestic.valueOrNull!!.holdings.first())))
         }

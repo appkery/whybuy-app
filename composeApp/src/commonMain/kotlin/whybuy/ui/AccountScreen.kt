@@ -521,7 +521,7 @@ private fun MemoPanel(state: AppState) = Column(
             color = Palette.muted,
             style = MaterialTheme.typography.bodySmall,
         )
-        state.journalLink(target)?.let { WriteOnWeb(it) }
+        state.journalLink(target)?.let { WriteOnWeb(it, sell = target.trade?.side == TradeSide.SELL) }
         if (target.key != target.stockKey) RelatedMemo("이 종목을 산 이유", state.memoText(target.stockKey))
         else state.tradeMemos(target.stockKey).forEach { RelatedMemo(it.title, it.text) }
     }
@@ -529,18 +529,21 @@ private fun MemoPanel(state: AppState) = Column(
 }
 
 @Composable
-private fun WriteOnWeb(link: String) {
+private fun WriteOnWeb(link: String, sell: Boolean) {
     val browser = LocalUriHandler.current
     var failed by remember(link) { mutableStateOf(false) }
     OutlineButton(
-        "웹에 일지 쓰기",
+        if (sell) "웹 일지에 매도 넣기" else "웹에 일지 쓰기",
         onClick = { failed = runCatching { browser.openUri(link) }.isFailure },
         modifier = Modifier.padding(top = 20.dp).fillMaxWidth(),
         height = 40.dp,
     )
     Text(
-        if (failed) "브라우저를 열지 못했습니다."
-        else "이 거래와 이유를 채운 화면이 브라우저에서 열립니다. 웹에서 저장해야 올라갑니다.",
+        when {
+            failed -> "브라우저를 열지 못했습니다."
+            sell -> "브라우저에서 보유 중인 일지를 고르면 이 매도가 들어갑니다. 웹에서 저장해야 올라갑니다."
+            else -> "이 거래와 이유를 채운 화면이 브라우저에서 열립니다. 웹에서 저장해야 올라갑니다."
+        },
         Modifier.padding(top = 8.dp),
         color = if (failed) MaterialTheme.colorScheme.error else Palette.muted,
         style = MaterialTheme.typography.bodySmall,
