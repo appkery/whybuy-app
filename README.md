@@ -3,6 +3,21 @@
 국내 증권사 8곳과 업비트 계좌를 조회하고, 종목과 거래마다 산 이유를 적어두는 데스크탑 앱입니다.
 Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하며 주문 기능은 없습니다.
 
+## 설치
+
+[릴리스 페이지](https://github.com/appkery/whybuy-app/releases/latest)에서 컴퓨터에 맞는 파일을 받습니다.
+
+| 컴퓨터 | 받을 파일 |
+| --- | --- |
+| Windows 10, 11 | `WhyBuy-버전-windows-x64.msi` |
+| Mac (Apple Silicon, M1 이후) | `WhyBuy-버전-mac-apple-silicon.dmg` |
+| Mac (Intel) | `WhyBuy-버전-mac-intel.dmg` |
+
+아직 코드 서명을 하지 않아 처음 열 때 경고가 뜹니다. 이 저장소에서 받은 파일일 때만 아래처럼 여세요.
+
+- Windows: "Windows의 PC 보호" 창에서 "추가 정보"를 누르고 "실행"을 누릅니다.
+- Mac: 앱을 응용 프로그램 폴더로 옮겨 한 번 열고 경고를 닫습니다. 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누릅니다. 새 버전을 설치하면 키체인 접근을 다시 물을 수 있습니다.
+
 ## 준비
 
 1. [키움 REST API](https://openapi.kiwoom.com)에서 사용 신청을 하고 이 컴퓨터의 IP를 등록합니다.
@@ -117,7 +132,7 @@ WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 ```
 
 설치 파일은 만드는 컴퓨터의 운영체제와 JDK의 칩에 맞춰 나오므로 Mac에서 Windows용을 만들 수 없습니다.
-GitHub Actions의 `빌드`가 PR과 `main`마다 Windows와 Intel Mac에서 테스트하고 서명하지 않은 설치 파일을 남깁니다.
+GitHub Actions의 `빌드`가 PR과 `main`마다 Windows, Intel Mac, Apple Silicon Mac에서 테스트하고 서명하지 않은 설치 파일을 남깁니다.
 
 화면 테스트는 `composeApp/build/screens`에 PNG를 남깁니다.
 
@@ -144,6 +159,19 @@ Windows에서는 데이터 보호 기능(DPAPI)으로 암호화합니다. 다른
 macOS와 달리 같은 계정으로 실행한 다른 프로그램은 묻지 않고 풀 수 있습니다.
 
 ## 배포
+
+### GitHub 릴리스
+
+`composeApp/build.gradle.kts`의 `packageVersion`을 올려 `main`에 병합한 뒤, 같은 버전의 태그를 올립니다.
+
+```bash
+git fetch origin && git tag v1.0.0 origin/main && git push origin v1.0.0
+```
+
+GitHub Actions가 세 환경에서 테스트하고 빌드한 뒤 서명하지 않은 설치 파일을 릴리스로 공개합니다. 하나라도 실패하거나 태그가 `packageVersion`과 다르면 공개하지 않습니다.
+설치 안내는 `.github/release-notes.md`에서 고칩니다.
+
+### 서명한 Mac 앱
 
 서명과 공증을 마친 DMG를 만들려면 Apple Developer Program 가입이 필요합니다. 처음 한 번만 준비합니다.
 
