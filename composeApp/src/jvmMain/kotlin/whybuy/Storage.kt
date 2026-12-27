@@ -12,8 +12,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private val osName = System.getProperty("os.name").orEmpty()
-private val isMac = osName.startsWith("Mac")
-private val isWindows = osName.startsWith("Windows")
+internal val isMac = osName.startsWith("Mac")
+internal val isWindows = osName.startsWith("Windows")
 
 fun appDataDirectory(): Path {
     val home = Path.of(System.getProperty("user.home"))
@@ -26,43 +26,38 @@ fun appDataDirectory(): Path {
 
 /**
  * 개발 중에는 공용 java 실행 파일로 돌아가므로 다른 자바 프로그램도 같은 앱으로 취급된다.
- * 배포한 앱의 키와 섞이지 않게 항목을 나눈다.
+ * 배포한 앱의 키, 메모, IRP와 섞이지 않게 키체인 항목과 파일 이름에 붙여 나눈다.
  */
-fun defaultCredentialStore(): CredentialStore {
-    val packaged = System.getProperty("jpackage.app-path") != null
-    return when {
-        isMac -> MacKeychainStore(
-            service = if (packaged) "app.whybuy.desktop.credentials" else "app.whybuy.desktop.credentials.dev",
-            legacy = LegacyKeychainItem("app.whybuy.desktop.kiwoom"),
-        )
-        isWindows -> WindowsCredentialStore(
-            appDataDirectory().resolve(if (packaged) "credentials.bin" else "credentials.dev.bin"),
-        )
-        else -> SessionCredentialStore()
-    }
+internal val devSuffix = if (System.getProperty("jpackage.app-path") != null) "" else ".dev"
+
+fun defaultCredentialStore(): CredentialStore = when {
+    isMac -> MacKeychainStore(
+        service = "app.whybuy.desktop.credentials$devSuffix",
+        legacy = LegacyKeychainItem("app.whybuy.desktop.kiwoom"),
+    )
+    isWindows -> WindowsCredentialStore(appDataDirectory().resolve("credentials$devSuffix.bin"))
+    else -> SessionCredentialStore()
 }
 
-class FileMemoStore(private val file: Path) : MemoStore {
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
-    override fun load(): List<Memo> =
-        if (file.exists()) json.decodeFromString(file.readText()) else emptyList()
+class FileMemoStore(file: Path, cipher: DataCipher?) : MemoStore {
+    private val file = EncryptedFile(file, cipher)
 
-    override fun save(memos: List<Memo>) = file.replaceText(json.encodeToString(memos))
+    override fun load(): List<Memo> = file.read { json.decodeFromString<List<Memo>>(it) }.orEmpty()
+
+    override fun save(memos: List<Memo>) = file.write(json.encodeToString(memos))
 }
 
-class FilePensionStore(private val file: Path) : PensionStore {
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+class FilePensionStore(file: Path, cipher: DataCipher?) : PensionStore {
+    private val file = EncryptedFile(file, cipher)
 
-    override fun load(): List<PensionAccount> =
-        if (file.exists()) json.decodeFromString(file.readText()) else emptyList()
+    override fun load(): List<PensionAccount> = file.read { json.decodeFromString<List<PensionAccount>>(it) }.orEmpty()
 
-    override fun save(accounts: List<PensionAccount>) = file.replaceText(json.encodeToString(accounts))
+    override fun save(accounts: List<PensionAccount>) = file.write(json.encodeToString(accounts))
 }
 
 /** 쓰는 도중 앱이 꺼져도 기존 파일이 깨지지 않도록 임시 파일을 만든 뒤 바꿔치기한다. */
-private fun Path.replaceText(text: String) = replaceBytes(text.encodeToByteArray())
-
 internal fun Path.replaceBytes(bytes: ByteArray) {
     parent.createDirectories()
     val temporary = resolveSibling("$fileName.tmp")
