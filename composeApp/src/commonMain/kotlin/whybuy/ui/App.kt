@@ -28,27 +28,34 @@ import whybuy.BackupTab
 import whybuy.Broker
 import whybuy.Credentials
 import whybuy.Server
+import whybuy.UpdateCheck
 
 @Composable
-fun App(state: AppState, lock: AppLock? = null) = WhyBuyTheme {
+fun App(state: AppState, lock: AppLock? = null, update: UpdateCheck? = null) = WhyBuyTheme {
     Surface(Modifier.fillMaxSize(), color = Palette.background) {
-        when {
-            lock?.locked == true -> LockScreen(lock)
-            state.starting ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Text("계좌에 연결하고 있습니다", Modifier.padding(top = 16.dp), color = Palette.muted)
-                    }
-                }
-            state.editing != null -> PensionEditScreen(state, state.editing!!)
-            state.session == null || state.adding -> ConnectScreen(state)
-            else -> AccountScreen(state, lock)
+        Column {
+            update?.available?.let { UpdateBanner(update, it) }
+            Box(Modifier.weight(1f)) { Screen(state, lock) }
         }
         val files = state.backupFiles
         val tab = state.backupTab
         if (files != null && tab != null && lock?.locked != true) BackupDialog(state, files, tab)
     }
+}
+
+@Composable
+private fun Screen(state: AppState, lock: AppLock?) = when {
+    lock?.locked == true -> LockScreen(lock)
+    state.starting ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Text("계좌에 연결하고 있습니다", Modifier.padding(top = 16.dp), color = Palette.muted)
+            }
+        }
+    state.editing != null -> PensionEditScreen(state, state.editing!!)
+    state.session == null || state.adding -> ConnectScreen(state)
+    else -> AccountScreen(state, lock)
 }
 
 private const val UNVERIFIED_NUMBER = "증권사가 키의 계좌번호를 알려주지 않아, 적은 번호로 계좌를 구분합니다. 키를 발급받은 계좌의 번호를 적으세요."

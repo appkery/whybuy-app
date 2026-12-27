@@ -108,6 +108,8 @@ fun main() {
                 onLock = state::flushMemos,
             )
         }
+        val update = remember { UpdateCheck(installedVersion) { latestReleaseTag(http) } }
+        LaunchedEffect(Unit) { update.watch() }
         LaunchedEffect(Unit) {
             if (lock.locked) lock.unlock()
             // 잠금을 풀기 전에는 키를 읽거나 증권사에 연결하지 않는다.
@@ -136,7 +138,7 @@ fun main() {
             },
         ) {
             window.minimumSize = Dimension(980, 620)
-            App(state, lock)
+            App(state, lock, update)
         }
     }
 }
