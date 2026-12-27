@@ -58,7 +58,7 @@ data class Session(
         }
     val maskedNumber: String
         get() {
-            if (broker == Broker.UPBIT || pension != null) return ""
+            if (broker?.exchange == true || pension != null) return ""
             // 한국투자증권은 앞 8자리가 같고 끝 2자리(상품 코드)만 다른 계좌를 함께 쓸 수 있다.
             val product = if (broker == Broker.KIS) "-" + account.takeLast(2) else ""
             return maskAccount(account) + product

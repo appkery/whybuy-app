@@ -203,8 +203,8 @@ private fun combinedCaption(members: List<Session>): String {
 }
 
 private fun brokerName(session: Session) =
-    // 모의투자가 없는 업비트는 구분을 붙이지 않는다.
-    if (session.broker == Broker.UPBIT || session.pension != null) session.shortName else "${session.broker?.label.orEmpty()} ${session.label}"
+    // 계좌번호와 모의투자가 없는 거래소는 구분을 붙이지 않는다.
+    if (session.broker?.exchange == true || session.pension != null) session.shortName else "${session.broker?.label.orEmpty()} ${session.label}"
 
 @Composable
 private fun Summary(state: AppState) {
