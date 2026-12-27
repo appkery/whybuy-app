@@ -158,7 +158,7 @@ class UpbitTest {
     }
 
     private class SessionStore : CredentialStore {
-        override val persistent = false
+        override val location = null
         override suspend fun load() = emptyList<SavedAccount>()
         override suspend fun save(accounts: List<SavedAccount>) = Unit
     }

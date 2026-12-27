@@ -123,7 +123,7 @@ class AppState(
     var memos by mutableStateOf<Map<String, Memo>>(emptyMap()); private set
     var memoError by mutableStateOf<String?>(null); private set
 
-    val persistentKeys get() = credentialStore.persistent
+    val keyLocation get() = credentialStore.location
     val refreshing
         get() = domestic is Load.Loading || overseas is Load.Loading || crypto is Load.Loading ||
             trades.values.any { it is Load.Loading }

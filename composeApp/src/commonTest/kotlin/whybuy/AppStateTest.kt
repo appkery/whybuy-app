@@ -20,7 +20,7 @@ private class MemoryCredentials(
     var saved: List<SavedAccount> = emptyList(),
     var loadError: Exception? = null,
 ) : CredentialStore {
-    override val persistent = true
+    override val location = "테스트"
     override suspend fun load() = loadError?.let { throw it } ?: saved
     override suspend fun save(accounts: List<SavedAccount>) { saved = accounts }
 }

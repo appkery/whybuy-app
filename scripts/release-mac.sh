@@ -1,5 +1,6 @@
 #!/bin/bash
 # 서명하고 공증까지 마친 macOS DMG를 만든다. 준비 방법은 README의 "배포"를 본다.
+# 사용법: scripts/release-mac.sh [arm64|x86_64]  (기본값은 이 Mac의 칩. x86_64가 Intel용)
 # SIGN_IDENTITY: 인증서가 여러 개일 때 쓸 이름 또는 해시
 # NOTARY_PROFILE: notarytool에 저장한 프로필 이름 (기본값 whybuy-notary)
 set -euo pipefail
@@ -13,6 +14,12 @@ binaries="composeApp/build/compose/binaries/main"
 app="$binaries/app/WhyBuy.app"
 
 step "준비 상태 확인"
+# DMG는 빌드에 쓴 JDK와 같은 칩에서만 실행되므로 칩에 맞는 JDK를 고른다.
+arch="${1:-$(uname -m)}"
+case "$arch" in arm64|x86_64) ;; *) fail "칩은 arm64나 x86_64로 적으세요." ;; esac
+JAVA_HOME="$(/usr/libexec/java_home -F -v 21 -a "$arch" 2>/dev/null)" || fail "$arch용 JDK 21이 없습니다."
+export JAVA_HOME
+echo "칩: $arch ($JAVA_HOME)"
 identity="${SIGN_IDENTITY:-}"
 if [ -z "$identity" ]; then
     found="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | sort -u)"
@@ -27,12 +34,17 @@ xcrun notarytool history --keychain-profile "$profile" >/dev/null ||
 
 step "테스트와 빌드"
 ./gradlew :composeApp:jvmTest :composeApp:packageDmg "-Pwhybuy.signIdentity=$identity"
+[ "$(lipo -archs "$app/Contents/MacOS/WhyBuy")" = "$arch" ] || fail "앱이 $arch용으로 만들어지지 않았습니다."
 codesign --verify --deep --strict "$app" || fail "앱 서명이 올바르지 않습니다."
 signature="$(codesign -dvv "$app" 2>&1)"
 [[ "$signature" == *"Authority=Developer ID Application"* ]] ||
     fail "앱이 Developer ID로 서명되지 않았습니다."
 
-dmg="$(ls -t "$binaries"/dmg/*.dmg | head -1)"
+built="$(ls -t "$binaries"/dmg/*.dmg | head -1)"
+# 두 칩의 DMG가 같은 이름으로 나와 서로 덮어쓰지 않게 다른 폴더로 옮긴다.
+mkdir -p "$binaries/release"
+dmg="$binaries/release/$(basename "$built" .dmg)-$arch.dmg"
+mv -f "$built" "$dmg"
 codesign --force --timestamp --sign "$identity" "$dmg"
 
 step "Apple에 공증 요청 (보통 몇 분 걸립니다)"

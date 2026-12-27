@@ -26,7 +26,7 @@ fun LockScreen(lock: AppLock) = Box(Modifier.fillMaxSize(), contentAlignment = A
     Column(Modifier.widthIn(max = 440.dp).padding(24.dp)) {
         Text("잠겨 있습니다", style = ThesisType.title)
         Text(
-            "Touch ID나 Mac 암호로 열 수 있습니다.",
+            "${lock.method}로 열 수 있습니다.",
             Modifier.padding(top = 12.dp),
             color = Palette.muted,
         )
@@ -59,7 +59,7 @@ fun LockMenu(lock: AppLock) {
             LockMenuItem(
                 if (lock.enabled) "앱 잠금 끄기" else "앱 잠금 켜기",
                 if (lock.enabled) null
-                else "앱을 켤 때와 ${AppLock.IDLE_LIMIT.inWholeMinutes}분 동안 쓰지 않았을 때 Touch ID나 Mac 암호를 묻습니다.",
+                else "앱을 켤 때와 ${AppLock.IDLE_LIMIT.inWholeMinutes}분 동안 쓰지 않았을 때 ${lock.method}로 확인합니다.",
             ) {
                 open = false
                 lock.changeEnabled(!lock.enabled)

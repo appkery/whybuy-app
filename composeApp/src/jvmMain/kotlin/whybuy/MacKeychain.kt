@@ -23,7 +23,7 @@ class MacKeychainStore(
     private val service: String,
     private val legacy: LegacyKeychainItem? = null,
 ) : CredentialStore {
-    override val persistent = true
+    override val location = "이 Mac의 키체인"
 
     override suspend fun load(): List<SavedAccount> = withContext(Dispatchers.IO) {
         MacKeychain.read(service, ACCOUNT)?.let(::decode) ?: migrate()

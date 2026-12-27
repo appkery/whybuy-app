@@ -63,7 +63,7 @@ Kotlin Multiplatform과 Compose Multiplatform으로 만들었고, 조회만 하�
 
 상품은 국내 주식이나 미국 주식 목록에 함께 나옵니다. 이름에 "미국", "S&P", "나스닥" 등이 있으면 미국 주식으로, 나머지는 국내 주식으로 짐작하고, 상품마다 "보여줄 곳"에서 바꿀 수 있습니다. 미국 주식에 나와도 금액은 적은 대로 원화입니다.
 
-"스크린샷에서 채우기"를 누르고 은행 앱의 보유 상품 화면을 고르면 상품명과 금액을 읽어 칸을 채웁니다. macOS 13 이상에서만 됩니다.
+"스크린샷에서 채우기"를 누르고 은행 앱의 보유 상품 화면을 고르면 상품명과 금액을 읽어 칸을 채웁니다. macOS 13 이상에서만 되고 Windows에서는 버튼이 나오지 않습니다.
 
 - macOS에 들어 있는 글자 인식을 씁니다. 이미지는 이 컴퓨터 밖으로 보내지 않고 저장하지도 않습니다.
 - 바로 저장하지 않습니다. 잘못 읽을 수 있으니 금액을 확인하고 저장하세요. 은행 이름은 직접 적습니다.
@@ -95,8 +95,8 @@ WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 
 ## 앱 잠금
 
-위쪽 메뉴의 "앱 잠금"에서 켭니다. macOS에서만 쓸 수 있고 기본은 꺼져 있습니다.
-켜 두면 앱을 켤 때와 5분 동안 쓰지 않았을 때 잠기고, Touch ID나 Mac 로그인 암호로 엽니다.
+위쪽 메뉴의 "앱 잠금"에서 켭니다. 기본은 꺼져 있습니다.
+켜 두면 앱을 켤 때와 5분 동안 쓰지 않았을 때 잠기고, Touch ID나 Mac 로그인 암호로 엽니다. Windows에서는 Windows Hello(얼굴, 지문, PIN)로 엽니다. PIN이 없으면 켤 수 없습니다.
 
 옆 사람이 화면을 보지 못하게 막는 기능입니다. 메모 파일은 암호화하지 않으며, 설정 파일을 고칠 수 있는 사람은 잠금을 끌 수 있습니다.
 
@@ -106,11 +106,18 @@ WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 ./gradlew :composeApp:jvmTest
 ```
 
-서명하지 않은 DMG (본인 확인용):
+서명하지 않은 설치 파일 (본인 확인용). macOS에서는 DMG를, Windows에서는 MSI를 만듭니다.
 
 ```bash
 ./gradlew :composeApp:packageDmg
 ```
+
+```bash
+./gradlew :composeApp:packageMsi
+```
+
+설치 파일은 만드는 컴퓨터의 운영체제와 JDK의 칩에 맞춰 나오므로 Mac에서 Windows용을 만들 수 없습니다.
+GitHub Actions의 `빌드`가 PR과 `main`마다 Windows와 Intel Mac에서 테스트하고 서명하지 않은 설치 파일을 남깁니다.
 
 화면 테스트는 `composeApp/build/screens`에 PNG를 남깁니다.
 
@@ -118,18 +125,23 @@ WHYBUY_WEB_URL=http://localhost:3000 ./gradlew :composeApp:run
 
 | 데이터 | 위치 |
 | --- | --- |
-| 계좌별 App Key, Secret Key(App Secret), 계좌번호 | macOS 키체인. 배포한 앱은 `app.whybuy.desktop.credentials`, 개발 실행은 끝에 `.dev`가 붙음. 다른 운영체제에서는 저장하지 않음 |
+| 계좌별 App Key, Secret Key(App Secret), 계좌번호 | macOS 키체인. 배포한 앱은 `app.whybuy.desktop.credentials`, 개발 실행은 끝에 `.dev`가 붙음. Windows에서는 아래 폴더의 `credentials.bin`(개발 실행은 `credentials.dev.bin`)에 암호화해 저장. 다른 운영체제에서는 저장하지 않음 |
 | 조회한 잔고와 거래 내역, 접근토큰 | 메모리에만 두고 앱을 닫으면 사라짐 |
 | 메모 | `~/Library/Application Support/WhyBuy/memos.json` (암호화하지 않음) |
 | 직접 적은 IRP 상품과 금액 | `~/Library/Application Support/WhyBuy/pensions.json` (암호화하지 않음) |
 | 앱 잠금을 켰는지 | `~/Library/Application Support/WhyBuy/settings.json` |
 
+Windows에서는 `~/Library/Application Support/WhyBuy` 대신 `%APPDATA%\WhyBuy`에 저장합니다.
+
 ### 키 보호 범위
 
-키체인 항목은 왜샀지 앱만 묻지 않고 읽을 수 있습니다. 다른 프로그램이 읽으려 하면 macOS가 사용자에게 허용 여부를 묻습니다.
+macOS의 키체인 항목은 왜샀지 앱만 묻지 않고 읽을 수 있습니다. 다른 프로그램이 읽으려 하면 macOS가 사용자에게 허용 여부를 묻습니다.
 
 - 개발 실행(`run`)은 공용 `java`로 돌아가므로 같은 `java`를 쓰는 다른 프로그램도 읽을 수 있습니다. 배포한 앱과 항목을 나눈 이유입니다.
 - 이미 이 Mac 계정에서 실행 중인 악성 프로그램까지 막지는 못합니다. `JAVA_TOOL_OPTIONS`로 앱 안에 코드를 넣거나 입력을 가로챌 수 있습니다.
+
+Windows에서는 데이터 보호 기능(DPAPI)으로 암호화합니다. 다른 Windows 계정이나 다른 PC에서는 풀 수 없습니다.
+macOS와 달리 같은 계정으로 실행한 다른 프로그램은 묻지 않고 풀 수 있습니다.
 
 ## 배포
 
@@ -149,8 +161,18 @@ xcrun notarytool store-credentials whybuy-notary
 ./scripts/release-mac.sh
 ```
 
-DMG는 `composeApp/build/compose/binaries/main/dmg`에 생깁니다. 버전은 `composeApp/build.gradle.kts`의 `packageVersion`에서 바꿉니다.
-빌드한 Mac과 같은 종류의 칩에서만 실행됩니다. Apple Silicon에서 만든 DMG는 Intel Mac에서 열리지 않습니다.
+DMG는 `composeApp/build/compose/binaries/main/release`에 칩 이름을 붙여 생깁니다. 버전은 `composeApp/build.gradle.kts`의 `packageVersion`에서 바꿉니다.
+
+Apple Silicon용 DMG는 Intel Mac에서 열리지 않으므로 Intel용을 따로 만듭니다. Apple Silicon Mac에서도 Rosetta와 [Intel(x64)용 JDK 21](https://adoptium.net/temurin/releases/?version=21&os=mac&arch=x64)을 설치하면 만들 수 있습니다.
+
+```bash
+./scripts/release-mac.sh x86_64
+```
+
+### Windows
+
+Windows PC에서 `packageMsi`로 만들거나 GitHub Actions의 `빌드` 결과에서 MSI를 받습니다.
+코드 서명은 아직 하지 않아, 받은 사람이 설치할 때 Windows가 "알 수 없는 게시자" 경고를 띄웁니다.
 
 ## 사용하는 키움 API
 
@@ -218,7 +240,7 @@ DMG는 `composeApp/build/compose/binaries/main/dmg`에 생깁니다. 버전은 `
 ## 구조
 
 - `composeApp/src/commonMain`: 증권사 연동, 상태, 화면
-- `composeApp/src/jvmMain`: 앱 시작점, 키체인, 메모 파일
+- `composeApp/src/jvmMain`: 앱 시작점, 키 저장과 본인 확인(`Mac*`, `Windows*`), 메모 파일
 - 다른 증권사는 `Broker`에 넣고 `AccountSource`를 구현해 추가합니다. 토큰과 호출 간격은 `broker/BrokerHttp.kt`의 `BrokerClient`가 맡습니다.
 
 ## 디자인
