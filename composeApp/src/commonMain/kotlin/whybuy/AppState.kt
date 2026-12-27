@@ -432,14 +432,16 @@ class AppState(
 
     fun memoText(key: String) = memos[key]?.text.orEmpty()
 
-    /** 웹 일지는 매수로 시작한다. 웹에는 모의투자 표시가 없어 실전투자 거래만 보낸다. */
+    /** 웹에는 모의투자 표시가 없어 실전투자 거래만 보낸다. */
     fun journalLink(target: MemoTarget): String? {
         val trade = target.trade ?: return null
-        // 웹은 코인 가격을 원화로만 적는다. BTC나 USDT로 산 가격을 보내면 원화로 읽힌다.
+        // 웹은 코인 가격을 원화로만 적는다. BTC나 USDT로 거래한 가격을 보내면 원화로 읽힌다.
         if (trade.market == Market.CRYPTO && trade.currency != "KRW") return null
-        if ((trade.account ?: session)?.credentials?.server != Server.REAL || trade.side != TradeSide.BUY) return null
+        if ((trade.account ?: session)?.credentials?.server != Server.REAL || trade.side == TradeSide.OTHER) return null
         if (trade.price <= 0 || trade.quantity <= 0) return null
-        return journalLink(webUrl, trade, memoText(target.key).ifBlank { memoText(target.stockKey) })
+        // 웹의 매도에는 이유를 적는 칸이 없다.
+        val reason = if (trade.side == TradeSide.SELL) "" else memoText(target.key).ifBlank { memoText(target.stockKey) }
+        return journalLink(webUrl, trade, reason)
     }
 
     fun tradeMemos(stockKey: String) =
