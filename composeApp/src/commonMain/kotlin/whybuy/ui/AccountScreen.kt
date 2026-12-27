@@ -105,6 +105,7 @@ private fun Header(state: AppState, lock: AppLock?) {
         ) else AccountMenu(state, session)
         Spacer(Modifier.weight(1f))
         if (session.pension == null) TextLink(if (state.refreshing) "불러오는 중" else "새로고침", state::refresh, enabled = !state.refreshing)
+        if (!session.sample && state.backupFiles != null) TextLink("백업", { state.openBackup(BackupTab.SAVE) })
         if (lock?.available == true) LockMenu(lock)
         if (session.sample) PrimaryButton("계좌 연결하기", state::disconnect)
         else if (session.pension != null) {

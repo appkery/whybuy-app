@@ -4,6 +4,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeBytes
@@ -59,10 +60,15 @@ class FilePensionStore(file: Path, cipher: DataCipher?) : PensionStore {
 
 /** 쓰는 도중 앱이 꺼져도 기존 파일이 깨지지 않도록 임시 파일을 만든 뒤 바꿔치기한다. */
 internal fun Path.replaceBytes(bytes: ByteArray) {
-    parent.createDirectories()
+    // Windows에서 USB의 맨 위 폴더(E:\)는 이미 있어도 만들려고 하면 실패한다.
+    if (!parent.exists()) parent.createDirectories()
     val temporary = resolveSibling("$fileName.tmp")
-    temporary.writeBytes(bytes)
-    Files.move(temporary, this, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    try {
+        temporary.writeBytes(bytes)
+        Files.move(temporary, this, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    } finally {
+        temporary.deleteIfExists()
+    }
 }
 
 fun defaultAuthenticator(): Authenticator? = when {

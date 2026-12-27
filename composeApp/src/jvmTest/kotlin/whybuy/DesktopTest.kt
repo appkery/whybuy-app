@@ -2,13 +2,19 @@ package whybuy
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Density
+import java.awt.Container
 import java.io.File
 import java.nio.file.Files
+import java.text.Normalizer
 import java.util.UUID
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
@@ -412,6 +418,131 @@ class DesktopTest {
         state.cancelEditing()
         state.showCombined()
         render("combined-irp", state)
+    }
+
+    private val backup = Backup(
+        LocalDate(2026, 12, 26), memos,
+        listOf(PensionAccount("우리은행", LocalDate(2026, 12, 1), listOf(PensionProduct("a", "정기예금", 1_000_000, 1_050_000)))),
+    )
+
+    @Test
+    fun backupOpensOnlyWithItsPassword() {
+        val bytes = BackupCodec.encode(backup, "비밀번호 1234")
+        assertEquals(backup, BackupCodec.decode(bytes, "비밀번호 1234"))
+        // macOS가 자모로 나눠 넘긴 한글도 같은 암호다.
+        assertEquals(backup, BackupCodec.decode(bytes, Normalizer.normalize("비밀번호 1234", Normalizer.Form.NFD)))
+        assertFalse("이유" in bytes.decodeToString())
+        assertFailsWith<IllegalStateException> { BackupCodec.decode(bytes, "비밀번호 1235") }
+        val damaged = bytes.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
+        assertFailsWith<IllegalStateException> { BackupCodec.decode(damaged, "비밀번호 1234") }
+    }
+
+    @Test
+    fun rejectsFileThatIsNotBackup() {
+        val bytes = BackupCodec.encode(backup, "비밀번호 1234")
+        for (other in listOf(ByteArray(0), "[]".encodeToByteArray(), ByteArray(500), bytes.copyOf(30))) {
+            val error = assertFailsWith<IllegalStateException> { BackupCodec.decode(other, "비밀번호 1234") }
+            assertTrue("백업 파일이 아니거나" in error.message.orEmpty())
+        }
+    }
+
+    @Test
+    fun replacingFileLeavesNoTemporaryFile() {
+        val file = Files.createTempDirectory("whybuy").resolve("backup.whybuy")
+        file.replaceBytes(byteArrayOf(1))
+        file.replaceBytes(byteArrayOf(2))
+        assertEquals(listOf<Byte>(2), file.readBytes().toList())
+        assertEquals(listOf(file), Files.list(file.parent).use { it.toList() })
+    }
+
+    @Test
+    fun rendersBackup() {
+        val store = object : MemoStore {
+            override fun load() = memos
+            override fun save(memos: List<Memo>) = Unit
+        }
+        val files = object : BackupFiles {
+            override suspend fun save(backup: Backup, password: String): String? = null
+            override suspend fun choose(): BackupFile? = null
+        }
+        val state = AppState(
+            CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), store,
+            { error("사용하지 않음") }, { LocalDate(2026, 12, 26) }, backupFiles = files,
+        )
+        state.start()
+        render("connect-backup", state)
+        state.openBackup(BackupTab.RESTORE)
+        render("backup-restore", state)
+        state.closeBackup()
+        state.savePension(backup.pensions.single())
+        render("backup-menu", state)
+        state.openBackup(BackupTab.SAVE)
+        render("backup-save", state)
+    }
+
+    /** 파일을 고르고 암호를 적어 복원하기까지 화면에서 눌러 본다. */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun restoresThroughDialog() {
+        var saved = listOf(memos.single().copy(text = "지금 이유"))
+        val store = object : MemoStore {
+            override fun load() = saved
+            override fun save(memos: List<Memo>) { saved = memos }
+        }
+        val files = object : BackupFiles {
+            override suspend fun save(backup: Backup, password: String): String? = null
+            override suspend fun choose() = object : BackupFile {
+                override val name = "왜샀지-백업-2026-12-26.whybuy"
+                override suspend fun open(password: String) = if (password == "secret12") backup else error("암호가 맞지 않습니다.")
+            }
+        }
+        val state = AppState(
+            CoroutineScope(Dispatchers.Unconfined), SessionCredentialStore(), store,
+            { error("사용하지 않음") }, { LocalDate(2026, 12, 26) }, backupFiles = files,
+        )
+        state.start()
+        state.openBackup(BackupTab.RESTORE)
+        val scene = ImageComposeScene(1180, 780, Density(1f)) { App(state) }
+        var time = 0L
+        fun shoot(name: String) {
+            repeat(9) { time += 100_000_000L; scene.render(time) }
+            File("build/screens").apply { mkdirs() }.resolve("$name.png")
+                .writeBytes(scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        }
+        fun click(y: Float, x: Float = 590f) {
+            scene.sendPointerEvent(PointerEventType.Press, Offset(x, y))
+            scene.sendPointerEvent(PointerEventType.Release, Offset(x, y))
+        }
+        fun type(text: String) = text.forEach { letter ->
+            val event = java.awt.event.KeyEvent(
+                Container(), java.awt.event.KeyEvent.KEY_TYPED, 0, 0, java.awt.event.KeyEvent.VK_UNDEFINED, letter,
+            )
+            scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, letter.code, nativeEvent = event))
+        }
+        try {
+            shoot("restore-choose")
+            click(444f)
+            shoot("restore-password")
+            click(458f)
+            type("secret")
+            shoot("restore-password")
+            click(514f)
+            shoot("restore-wrong-password")
+            assertEquals("지금 이유", saved.single().text)
+            click(438f)
+            type("12")
+            shoot("restore-wrong-password")
+            click(494f)
+            shoot("restore-compare")
+            click(496f, x = 600f)
+            shoot("restore-replace")
+            click(548f)
+            shoot("restore-done")
+            assertEquals(backup.memos, saved)
+            assertEquals("우리은행", state.session?.pension?.institution)
+        } finally {
+            scene.close()
+        }
     }
 
     private fun render(name: String, state: AppState, click: Offset? = null, then: Offset? = null, openUri: (String) -> Unit = {}, lock: AppLock? = null) {
